@@ -158,6 +158,8 @@ export interface EnvironmentStatus {
   lastSeenAt?: number;
   shellEnvironment?: ShellEnvironmentSource;
   agents?: AgentStatus[];
+  agentsOff?: string[];
+  smartNames?: true;
 }
 
 export interface Checkout {
@@ -993,6 +995,7 @@ export interface Settings extends Appearance, DateSettings {
   groupByProject: boolean;
   showEssentials: boolean;
   lastSession?: number;
+  lastMachines: Record<string, MachineNumber>;
   diffView: DiffViewSettings;
   smartNames: SmartNamesSettings;
   notifications: NotificationSettings;

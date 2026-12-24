@@ -1,8 +1,8 @@
 import { Monitor } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { EnvironmentStatus, Session } from '../shared/api';
 import { machineOf, machineOfName, THIS_MACHINE, type MachineNumber } from '../shared/machine-ids';
-import type { MachineInView } from '../shared/machines';
+import { updateNeeded, type LinkedMachine, type LinkState, type MachineInView } from '../shared/machines';
 import { useTopic } from './api';
 import { Select } from './Popover';
 
@@ -20,6 +20,31 @@ function onSameMachine(a: { id: number }, b: { id: number }): boolean {
 
 export function useMachinesInView(): MachineInView[] {
   return useTopic('machinesInView') ?? NO_MACHINES;
+}
+
+export function useReachableMachines(): LinkedMachine[] {
+  const machines = useTopic('machines');
+  return useMemo(() => machines?.linked.filter(({ link }) => link !== null) ?? [], [machines]);
+}
+
+export function useMachineHas(number: MachineNumber, feature: string): boolean {
+  const machine = useReachableMachines().find((linked) => linked.number === number);
+  return number === THIS_MACHINE || !!machine?.features?.includes(feature);
+}
+
+export function linkProblem(link: LinkState, name: string): string | undefined {
+  switch (link.state) {
+    case 'connected':
+      return undefined;
+    case 'connecting':
+      return `Loom is connecting to ${name}.`;
+    case 'incompatible':
+      return updateNeeded(link.update, name);
+    case 'offline':
+      if (link.reason === 'refused') return `${name} no longer accepts this machine. Link it again.`;
+      if (link.reason === 'other-machine') return `Another machine answers at the address of ${name}. Correct the address.`;
+      return `${name} is offline.`;
+  }
 }
 
 export function machineRunning(id: number, machines: MachineInView[]): MachineInView | undefined {

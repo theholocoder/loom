@@ -198,7 +198,14 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     const settled = work.catch(() => {}).finally(() => background.delete(settled));
     background.add(settled);
   };
-  const publishEnvironments = () => environments.set([...environmentsById.values()].map((e) => e.status));
+  let setForSessions: Pick<EnvironmentStatus, 'agentsOff' | 'smartNames'> = {};
+  const publishEnvironments = () => environments.set([...environmentsById.values()].map((e) => ({ ...e.status, ...setForSessions })));
+  const publishSetForSessions = ({ agentsOff, smartNames }: SettingsValues) => {
+    const next = { ...(agentsOff.length > 0 && { agentsOff }), ...(helperModelOn(smartNames, (agent) => !agentsOff.includes(agent)) && { smartNames: true as const }) };
+    if (JSON.stringify(next) === JSON.stringify(setForSessions)) return;
+    setForSessions = next;
+    publishEnvironments();
+  };
   const watchEnvironment = () => {
     let wasConnected = false;
     let lastState: EnvironmentStatus['state'] | undefined;
@@ -332,6 +339,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     db,
     (value) => {
       settings.set(value);
+      publishSetForSessions(value);
       panels.republish();
     },
     {
@@ -352,6 +360,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   );
   updates.setPreReleases(settingsService.value.preReleases);
   const settings = new Topic<SettingsValues>(settingsService.value);
+  publishSetForSessions(settingsService.value);
   const firstReady = (statuses: AgentStatus[]) => agents.all().find(({ name }) => agentOn(name) && statuses.some((status) => status.name === name && status.state === 'ready'))?.name;
   let adoptingDefaultAgent: Promise<void> | undefined;
   const adoptFirstReady = () => {

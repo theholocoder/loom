@@ -4,7 +4,7 @@ import { UserError } from '../../shared/errors';
 import { commandAccess, topicAccess } from '../../shared/link-access';
 import { sentAsChanges, withListChange, type ListChange } from '../../shared/list-changes';
 import { parseMachineAddress } from '../../shared/machine-address';
-import type { LinkedMachine, LinkState, OfflineReason } from '../../shared/machines';
+import { updateNeeded, type LinkedMachine, type LinkState, type OfflineReason } from '../../shared/machines';
 import type { Clock, TimerHandle } from '../clock';
 import { answersWithin, dial, OtherMachine, type LinkedWire } from './dial';
 import type { Identity } from './identity';
@@ -220,7 +220,7 @@ export class ReachedLoom implements LinkedLoom {
   private unreachable(): UserError | undefined {
     if (this.stopped) return this.unlinked();
     if (this.state.state === 'offline') return new UserError(`${this.name} is offline.`);
-    if (this.state.state === 'incompatible') return new UserError(this.state.update === 'this' ? `Update Loom on this machine to use ${this.name}.` : `Update Loom on ${this.name} to use it from here.`);
+    if (this.state.state === 'incompatible') return new UserError(updateNeeded(this.state.update, this.name));
     return undefined;
   }
 

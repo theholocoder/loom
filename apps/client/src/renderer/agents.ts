@@ -9,7 +9,9 @@ const NONE_OFF: readonly string[] = [];
 
 export function useAgentsOff(environmentId: string | undefined): readonly string[] {
   const off = useTopic('settings')?.agentsOff ?? NONE_OFF;
-  return environmentId === undefined || environmentIsHere(environmentId) ? off : NONE_OFF;
+  const environments = useTopic('environments');
+  if (environmentId === undefined || environmentIsHere(environmentId)) return off;
+  return environments?.find((e) => e.id === environmentId)?.agentsOff ?? NONE_OFF;
 }
 
 export function useAgentOptions(environmentId: string | undefined, picked: string | undefined): SelectOption<string>[] {

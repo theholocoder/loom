@@ -40,6 +40,8 @@ button.select-field[aria-expanded="true"] { border-color: var(--accent); }
 .described .option-text b { font-weight: 600; }
 .described .option-text .muted { font-size: 12.5px; }
 .described.full-access > svg:first-child, .described.full-access b { color: var(--wait); }
+.popover [role="option"][aria-disabled="true"] { cursor: default; }
+.popover [role="option"][aria-disabled="true"] b, .popover [role="option"][aria-disabled="true"] > svg { opacity: .55; }
 .described .option-check { color: var(--accent); }
 .select-note { margin: 2px 0 0; padding: 8px 8px 6px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
 

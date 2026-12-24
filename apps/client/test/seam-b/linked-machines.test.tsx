@@ -1,70 +1,18 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { Commands, EnvironmentStatus, Project, Server, Session } from '../../src/shared/api';
-import { idOnMachine, nameOnMachine } from '../../src/shared/machine-ids';
-import type { MachineInView } from '../../src/shared/machines';
+import type { Commands, Server } from '../../src/shared/api';
+import { nameOnMachine } from '../../src/shared/machine-ids';
 import { DEFAULT_LAYOUT } from '../../src/shared/panels';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { FakeMain } from './fake-main';
+import { addExport, desk, DESK, deskId, environment, fixLogin, here, laptop, LAPTOP, LOOM_ORIGIN, onMachine, project, session, there } from './linked-looms';
 import { typeIn } from './prompt';
 import { settingsPage } from './settings-page';
 import { openFromSidebar } from './sidebar';
 
 afterEach(cleanup);
-
-const DESK = 1;
-const LAPTOP = 2;
-const desk: MachineInView = { number: DESK, name: 'desk', reconnecting: false };
-const laptop: MachineInView = { number: LAPTOP, name: 'laptop', reconnecting: false };
-
-const LOOM_ORIGIN = 'git@github.com:theholocoder/loom.git';
-
-function project(id: number, name: string, remote?: string, change: Partial<Project> = {}): Project {
-  return {
-    id,
-    name,
-    color: 'blue',
-    defaultAgent: 'OpenCode',
-    branchPrefix: 'loom',
-    checkout: { environmentId: 'native', path: `/home/dev/${name}` },
-    forge: { state: 'available', checking: false, kind: 'github', host: 'github.com', repository: 'theholocoder/loom', ...(remote && { remote }) },
-    ...change,
-  };
-}
-
-function onMachine(machine: number, own: Project): Project {
-  return { ...own, id: idOnMachine(machine, own.id), checkout: { ...own.checkout, environmentId: nameOnMachine(machine, own.checkout.environmentId) } };
-}
-
-let clock = 0;
-beforeEach(() => (clock = 0));
-
-function session(id: number, title: string, change: Partial<Session> = {}): Session {
-  return {
-    id,
-    projectId: 1,
-    title,
-    workingCopy: { kind: 'worktree', path: `/home/dev/worktrees/${id}` },
-    branch: `loom/${id}`,
-    agent: 'OpenCode',
-    status: 'waiting',
-    waitingReason: 'finished',
-    unread: false,
-    createdAt: 1,
-    updatedAt: 1_000 - ++clock,
-    ...change,
-  };
-}
-
-const here = project(1, 'loom', LOOM_ORIGIN);
-const there = onMachine(DESK, project(1, 'loom-on-desk', 'https://github.com/TheHolocoder/loom', { color: 'orange' }));
-const fixLogin = session(7, 'Fix login');
-const deskId = idOnMachine(DESK, 7);
-const addExport = session(deskId, 'Add export', { projectId: there.id });
-
-const environment = (id: string, change: Partial<EnvironmentStatus> = {}): EnvironmentStatus => ({ id, label: 'Linux', state: 'connected', agents: [{ name: 'OpenCode', state: 'ready', path: 'opencode' }], ...change }) as EnvironmentStatus;
 
 type Handlers = ConstructorParameters<typeof FakeMain>[1];
 

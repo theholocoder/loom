@@ -11,10 +11,12 @@ import { splitDetails } from '../shared/errors';
 import { panelsIn } from '../shared/panels';
 import { replyExcerpt, replyPrompt } from '../shared/quotes';
 import { ErrorText } from './ErrorText';
-import { THIS_MACHINE } from '../shared/machine-ids';
+import { machineOf, THIS_MACHINE, type MachineNumber } from '../shared/machine-ids';
 import { useApi, useTopic } from './api';
-import { runsHere, useMachineRunning } from './machines';
-import { onePerGroup, useShownProjects, type ShownProject } from './shown-projects';
+import { linkProblem, runsHere, THIS_MACHINE_LABEL, useMachineRunning, useReachableMachines } from './machines';
+import { MachinePicker } from './MachinePicker';
+import { useSessionPlaces } from './session-places';
+import { groupIdOf, onePerGroup, useShownProjects, type ShownProject } from './shown-projects';
 import { useDates } from './dates';
 import { SearchPicker, type Loaded, type PickerOption } from './SearchPicker';
 import { IssuePicker } from './IssuePicker';
@@ -240,6 +242,20 @@ function whereBranchIs(pick: ExistingPick | undefined, branches: Branches | unde
   return branch ? { branch } : pick;
 }
 
+function sameBranchThere(pick: ExistingPick | undefined, listed: Loaded<Branches>): ExistingPick | undefined {
+  const name = pick && ('worktree' in pick ? pick.worktree.branch : pick.branch.name);
+  if (name === undefined || (listed && 'error' in listed)) return undefined;
+  if (!listed) return { branch: { name, remote: true } };
+  const { bases, existing, worktrees, checkoutBranch } = listed.value;
+  const remote = bases.some((base) => base.remote && base.name === name);
+  const known = remote || checkoutBranch === name || [...worktrees.map(({ branch }) => branch), ...existing.map((branch) => branch.name)].includes(name);
+  return known ? { branch: { name, remote } } : undefined;
+}
+
+function holds<T>(listed: Loaded<T[]>, wanted: (item: T) => boolean): boolean {
+  return !!listed && 'value' in listed && listed.value.some(wanted);
+}
+
 function existingKey(pick: ExistingPick): { key: string; label: string } {
   return 'worktree' in pick
     ? { key: `worktree:${pick.worktree.path}`, label: pick.worktree.branch ?? 'detached HEAD' }
@@ -275,6 +291,7 @@ function filesRef(choice: FormWorkingCopy, { existing, base }: { existing?: Exis
 
 export function NewSession({
   initialProjectId,
+  onItsMachine = false,
   pickIssue,
   initialWorkingCopy,
   restore,
@@ -284,6 +301,7 @@ export function NewSession({
   onDiscard,
 }: {
   initialProjectId?: number;
+  onItsMachine?: boolean;
   pickIssue?: boolean;
   initialWorkingCopy?: NewSessionWorkingCopy;
   restore?: NewSessionRestore;
@@ -295,23 +313,42 @@ export function NewSession({
   const api = useApi();
   const projects = useShownProjects() ?? [];
   const drafts = useDraftKeeper();
-  const [restored] = useState(() => restore?.choices ?? leftOff(drafts.get(NEW_SESSION_DRAFT), projects));
-  const [projectId, setProjectId] = useState(restored?.projectId ?? initialProjectId);
+  const linkedMachines = useReachableMachines();
+  const holdsOwn = linkedMachines.length > 0;
+  const [restored] = useState(() => restore?.choices ?? leftOff(drafts.get(NEW_SESSION_DRAFT), projects, holdsOwn));
+  const places = useSessionPlaces();
+  const [opened] = useState(() => {
+    const wanted = restored?.projectId ?? initialProjectId;
+    const continuesDraft = !!restored && !restore?.choices;
+    const from = projects.find((p) => p.id === wanted) ?? (wanted === undefined ? projects[0] : undefined);
+    return from && !onItsMachine && !continuesDraft ? places.startFrom(from) : { project: { id: wanted } };
+  });
+  const [projectId, setProjectId] = useState(opened.project.id);
+  const [insteadOf, setInsteadOf] = useState<MachineNumber | undefined>('insteadOf' in opened ? opened.insteadOf : undefined);
+  const [movedTo, setMovedTo] = useState<number>();
+  const [existingMoved, setExistingMoved] = useState(false);
   const found = projects.find((p) => p.id === projectId);
   const lastPicked = draftProject(useDraft(NEW_SESSION_DRAFT));
-  const hidden = !found && lastPicked?.id === projectId && isHidden(lastPicked, projects) ? lastPicked : undefined;
-  const chosen = found ?? hidden ?? projects[0];
+  const hidden = !found && lastPicked?.id === projectId && isHidden(lastPicked, projects, holdsOwn) ? lastPicked : undefined;
+  const chosen = found ?? hidden ?? (projects[0] && places.startFrom(projects[0]).project);
   if (chosen && chosen.id !== projectId) setProjectId(chosen.id);
   const machine = useMachineRunning(chosen?.id ?? THIS_MACHINE);
   const unreachable = !!hidden || !!machine?.reconnecting;
   const fork = restored?.fork;
   const [pickedWorkingCopy, setPickedWorkingCopy] = useState<FormWorkingCopy | undefined>(restored?.workingCopy ?? initialWorkingCopy?.workingCopy);
-  const [pickedBase, setPickedBase] = useState<ExistingBranch | undefined>(restored?.base);
-  const [pickedExisting, setExisting] = useState<ExistingPick | undefined>(restored ? restored.existing : initialWorkingCopy?.workingCopy === 'existing' ? initialWorkingCopy.existing : undefined);
+  const [basePick, setPickedBase] = useState<ExistingBranch | undefined>(restored?.base);
+  const [existingPick, setExistingPick] = useState<ExistingPick | undefined>(restored ? restored.existing : initialWorkingCopy?.workingCopy === 'existing' ? initialWorkingCopy.existing : undefined);
   const noGit = !!chosen?.checkout.noGit;
   const { listed, refresh, refreshing } = useBranches(chosen?.id, noGit);
   const branches = listed && 'value' in listed ? listed.value : undefined;
   const unlisted = listed && 'error' in listed ? listed : undefined;
+  const moved = movedTo !== undefined && movedTo === chosen?.id;
+  const setExisting = (pick: ExistingPick | undefined) => {
+    setExistingPick(pick);
+    setExistingMoved(false);
+  };
+  const pickedExisting = moved && existingMoved ? sameBranchThere(existingPick, listed) : existingPick;
+  const pickedBase = moved && basePick && !branches?.bases.some(({ name, remote }) => name === basePick.name && remote === basePick.remote) ? undefined : basePick;
   const forkedIn = fork && forkPlace(fork, branches);
   const pickedPlace = whereBranchIs(pickedExisting, branches);
   const pickedInCheckout = pickedWorkingCopy === 'existing' && pickedPlace === 'checkout';
@@ -349,10 +386,14 @@ export function NewSession({
   const [modelPick, setModel] = useState<string | undefined>(restored?.model);
   const [effortPick, setEffort] = useState<string | undefined>(restored?.effort);
   const sourceAgentGone = !unreachable && fork !== undefined && pickedAgent !== undefined && pickedAgent !== agent;
-  const pickedModel = sourceAgentGone ? undefined : modelPick;
-  const pickedEffort = sourceAgentGone ? undefined : effortPick;
+  const lacksModel = moved && modelPick !== undefined && !holds(models.listed, ({ id }) => id === modelPick);
+  const pickedModel = sourceAgentGone || lacksModel ? undefined : modelPick;
+  const lacksEffort = lacksModel || (moved && effortPick !== undefined && !effortsOf(models.listed, pickedModel ?? defaultPick?.model).includes(effortPick));
+  const pickedEffort = sourceAgentGone || lacksEffort ? undefined : effortPick;
   const primaryAgents = useCheckoutPrimaryAgents(chosen?.id, agent);
-  const [pickedPrimaryAgent, setPickedPrimaryAgent] = useState<{ agent: string | undefined; id: string } | undefined>(restored?.primaryAgent);
+  const [primaryAgentPick, setPickedPrimaryAgent] = useState<{ agent: string | undefined; id: string } | undefined>(restored?.primaryAgent);
+  const pickedPrimaryAgent = moved && !holds(primaryAgents.listed, ({ id }) => id === primaryAgentPick?.id) ? undefined : primaryAgentPick;
+  const checkingPicks = moved && ((!models.listed && (modelPick !== undefined || effortPick !== undefined)) || (!primaryAgents.listed && primaryAgentPick !== undefined && primaryAgentPick.agent === agent) || (!listed && basePick !== undefined));
   const primaryAgent = pickedPrimaryAgent && pickedPrimaryAgent.agent === agent ? pickedPrimaryAgent.id : undefined;
   const model = pickedModel ?? defaultPick?.model;
   const defaultEffort = pickedModel === undefined ? defaultPick?.effort : undefined;
@@ -362,7 +403,8 @@ export function NewSession({
   const approvalModeDefault = settings?.approvalModeDefault ?? 'supervised';
   const [pickedMode, setApprovalMode] = useState<ApprovalMode | undefined>(restored?.approvalMode);
   const approvalMode = pickedMode ?? approvalModeDefault;
-  const namesBranch = namedByModel({ smartNamesOn: !!settings && helperModelOn(settings.smartNames, (name) => !agentsOff.includes(name)), startedBySession: false, issue: !!issue }).branch;
+  const smartNamesOn = chosen && !runsHere(chosen) ? !!environments?.find((e) => e.id === chosen.checkout.environmentId)?.smartNames : !!settings && helperModelOn(settings.smartNames, (name) => !agentsOff.includes(name));
+  const namesBranch = namedByModel({ smartNamesOn, startedBySession: false, issue: !!issue }).branch;
   const suggested = !chosen || namesBranch ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
   const kept = useDraft(NEW_SESSION_DRAFT);
   const holdsDraft = !!kept && holdsPrompt(kept);
@@ -389,7 +431,11 @@ export function NewSession({
   const chat = useRef<HTMLDivElement>(null);
   const foot = useConversationFoot(chat);
   const pickProject = (id: number) => {
-    setProjectId(id);
+    const picked = projects.find((p) => p.id === id);
+    const place = picked ? places.startFrom(picked) : undefined;
+    setProjectId(place?.project.id ?? id);
+    setInsteadOf(place?.insteadOf);
+    setMovedTo(undefined);
     setEditedBranch(undefined);
     setIssue(undefined);
     setPickedBase(undefined);
@@ -400,6 +446,20 @@ export function NewSession({
     setError(undefined);
     setFocusRequest((n) => n + 1);
   };
+  const pickMachine = (number: MachineNumber) => {
+    const there = chosen && places.on(chosen, number);
+    if (!there) return;
+    setProjectId(there.id);
+    setInsteadOf(undefined);
+    setMovedTo(there.id);
+    setExistingMoved(true);
+    setError(undefined);
+    setFocusRequest((n) => n + 1);
+  };
+  const machineChosen = machineOf(chosen?.id ?? THIS_MACHINE);
+  const linkOfChosen = linkedMachines.find(({ number }) => number === machineChosen);
+  const awayFrom = linkOfChosen?.link && linkOfChosen.link.state !== 'connecting' ? linkProblem(linkOfChosen.link, linkOfChosen.name) : undefined;
+  const whyInstead = chosen && insteadOf !== undefined ? places.whyNot(chosen, insteadOf) : undefined;
   const pickWorkingCopy = (choice: FormWorkingCopy) => {
     if (pickedPlace === 'checkout') setExisting(undefined);
     setPickedWorkingCopy(choice);
@@ -414,6 +474,7 @@ export function NewSession({
       const taken = effortTaken(models.listed, model, effort);
       const pick = { ...(model !== undefined && { model }), ...(taken !== undefined && { effort: taken }), ...(primaryAgent !== undefined && { primaryAgent }) };
       const session = await api.invoke('sessions.start', { projectId: chosen.id, ...params, ...(fork && { fork: { sessionId: fork.sessionId, itemId: fork.itemId } }), ...(issue ? { issue } : {}), agent, ...pick, approvalMode, prompt, ...(attachments.length ? { attachments } : {}) });
+      places.remember(chosen);
       drafts.keep(setupDraft(session.id), { text: sent.text, files: sent.files, choices });
       onStarted(session);
       return true;
@@ -457,8 +518,19 @@ export function NewSession({
               )}
               <span className="setup-key">Project</span>
               <div className="setup-value">
-                {fork ? <b>{chosen.name}</b> : <ProjectSelect projects={onePerGroup(projects)} selected={chosen} onChange={pickProject} />}
+                {fork ? <b>{chosen.name}</b> : <ProjectSelect projects={onePerGroup(projects)} selected={projects.find((p) => p.id === groupIdOf(chosen)) ?? chosen} onChange={pickProject} />}
               </div>
+              {linkedMachines.length > 0 && (
+                <>
+                  <span className="setup-key">Machine</span>
+                  <div className="setup-value">{fork ? <b>{linkOfChosen?.name ?? THIS_MACHINE_LABEL}</b> : <MachinePicker machines={places.machinesFor(chosen)} picked={machineChosen} onPick={pickMachine} />}</div>
+                </>
+              )}
+              {whyInstead && (
+                <div className="setup-note muted" role="status">
+                  {whyInstead} This Session starts on {linkOfChosen?.name ?? 'this machine'}.
+                </div>
+              )}
               {!noGit && (
                 <>
                   <span className="setup-key">Work in</span>
@@ -523,7 +595,12 @@ export function NewSession({
               )}
               {unreachable && (
                 <div className="setup-note muted" role="status">
-                  {!machine ? "This Project's machine is offline." : machine.reconnecting ? `Reconnecting to ${machine.name}…` : `This Project is no longer on ${machine.name}. Pick another one.`}
+                  {runsHere(chosen) ? 'This Project is no longer on this machine. Pick another one.' : !machine ? (awayFrom ?? "This Project's machine is offline.") : machine.reconnecting ? `Reconnecting to ${machine.name}…` : `This Project is no longer on ${machine.name}. Pick another one.`}
+                </div>
+              )}
+              {checkingPicks && (
+                <div className="setup-note muted" role="status">
+                  Checking what {linkOfChosen?.name ?? 'this machine'} has…
                 </div>
               )}
               {locatingBranch && (
@@ -568,7 +645,7 @@ export function NewSession({
               refreshCommands={refreshCommands}
               canSendEmpty={!!issue && issue.url !== fork?.issueUrl}
               disabled={needsWorktree}
-              held={!!branchError || locatingBranch || unreachable}
+              held={!!branchError || locatingBranch || checkingPicks || unreachable}
               remarks={<ErrorAlert error={error} />}
               agentPicker={
                 readyAgents.length > 1 && agent !== undefined ? (
@@ -640,15 +717,15 @@ function isAsked(item: TranscriptItem): item is Extract<TranscriptItem, { kind: 
   return (item.kind === 'question' || item.kind === 'trust' || item.kind === 'approval') && item.state === 'asked';
 }
 
-function leftOff(parts: DraftParts | undefined, projects: Project[]): NewSessionChoices | undefined {
+function leftOff(parts: DraftParts | undefined, projects: Project[], holdsOwn: boolean): NewSessionChoices | undefined {
   const choices = draftChoices(parts);
   const picked = draftProject(parts);
-  const kept = projects.some((p) => p.id === choices?.projectId) || (picked?.id === choices?.projectId && isHidden(picked, projects));
+  const kept = projects.some((p) => p.id === choices?.projectId) || (picked?.id === choices?.projectId && isHidden(picked, projects, holdsOwn));
   return parts && holdsPrompt(parts) && kept ? choices : undefined;
 }
 
-function isHidden(project: Project | undefined, projects: Project[]): boolean {
-  return !!project && !runsHere(project) && !projects.some((p) => p.id === project.id);
+function isHidden(project: Project | undefined, projects: Project[], holdsOwn: boolean): boolean {
+  return !!project && (holdsOwn || !runsHere(project)) && !projects.some((p) => p.id === project.id);
 }
 
 function FixedBranch({ name }: { name: string }) {

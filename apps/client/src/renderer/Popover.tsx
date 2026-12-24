@@ -148,6 +148,7 @@ export interface SelectOption<T> {
   description?: string;
   icon?: ReactNode;
   className?: string;
+  disabled?: boolean;
 }
 
 export function Select<T extends string | number>({
@@ -193,10 +194,12 @@ export function Select<T extends string | number>({
               type="button"
               role="option"
               aria-selected={option.value === value}
+              aria-disabled={option.disabled || undefined}
               aria-label={option.description && option.label}
               aria-describedby={[option.description && `${id}-${option.value}`, noteId].filter(Boolean).join(' ') || undefined}
               className={[option.description && 'described', option.className].filter(Boolean).join(' ') || undefined}
               onClick={() => {
+                if (option.disabled) return;
                 setOpen(false);
                 trigger.current?.focus();
                 if (option.value !== value) onChange(option.value);

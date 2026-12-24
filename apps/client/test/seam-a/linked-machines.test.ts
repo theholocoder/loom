@@ -318,6 +318,30 @@ describe("a linked machine's ids", () => {
   });
 });
 
+describe('the settings of a linked machine that new Sessions follow', () => {
+  it('come with its Environments: the agents it turned off, and whether it names Sessions', async () => {
+    const { other, api } = await linkedLooms({});
+    await other.main.ownApi.invoke('settings.setAgentOn', { agent: 'OpenCode', on: false });
+    await waitFor(api, 'environments', (list) => list.find(({ id }) => id === envHere('native'))?.agentsOff?.[0] === 'OpenCode');
+    expect((await api.invoke('environments.list')).find(({ id }) => id === 'native')).not.toHaveProperty('agentsOff');
+    await other.main.ownApi.invoke('settings.setAgentOn', { agent: 'OpenCode', on: true });
+    await other.main.ownApi.invoke('settings.set', { smartNames: { on: true, agent: 'OpenCode' } });
+    await waitFor(api, 'environments', (list) => list.some(({ id, agentsOff, smartNames }) => id === envHere('native') && !agentsOff && smartNames === true));
+  });
+
+  it('are there from the start', async () => {
+    const machine = tempMachine();
+    machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [] } });
+    const userDataDir = tempDir('loom-agents-off-');
+    const first = await startMain({ machine, userDataDir });
+    await waitFor(first.ownApi, 'environments', ready);
+    await first.ownApi.invoke('settings.setAgentOn', { agent: 'OpenCode', on: false });
+    await first.close();
+    const second = await startMain({ machine, userDataDir });
+    expect(now(second.ownApi, 'environments')[0]?.agentsOff).toEqual(['OpenCode']);
+  });
+});
+
 describe('what a linked machine does not offer', () => {
   it('is refused in plain words, and never reaches it', async () => {
     const other = new FakeMain({ sessions: [linkedSession()] });

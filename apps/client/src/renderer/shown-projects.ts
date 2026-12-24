@@ -8,7 +8,7 @@ export interface ShownProject extends Project {
   groupId?: number;
 }
 
-function identityOf({ forge }: Project): string | null {
+export function identityOf({ forge }: Project): string | null {
   return forge.remote === undefined ? null : originIdentity(forge.remote);
 }
 
@@ -32,6 +32,12 @@ export function shownProjects(projects: Project[]): ShownProject[] {
 
 export function groupIdOf({ id, groupId }: Pick<ShownProject, 'id' | 'groupId'>): number {
   return groupId ?? id;
+}
+
+export function sameProject(project: ShownProject, projects: ShownProject[]): ShownProject[] {
+  const identity = identityOf(project);
+  const listed = projects.find(({ id }) => id === project.id) ?? (identity === null ? undefined : projects.find((other) => identityOf(other) === identity));
+  return listed ? projects.filter((other) => groupIdOf(other) === groupIdOf(listed)) : [];
 }
 
 export function onePerGroup(projects: ShownProject[]): ShownProject[] {
