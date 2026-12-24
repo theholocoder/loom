@@ -12,6 +12,7 @@ export interface BranchPicks {
 export interface AgentPicks {
   model?: string;
   effort?: string;
+  modelAgent?: string;
   primaryAgent?: { agent: string | undefined; id: string };
 }
 
@@ -29,15 +30,16 @@ export function branchPicksThere({ base, existing }: BranchPicks, listed: Loaded
   return { kept: { base: lacksBase ? undefined : base, existing: sameBranchThere(existing, listed) }, checking: !listed && base !== undefined };
 }
 
-export function agentPicksThere({ model, effort, primaryAgent }: AgentPicks, there: { agent?: string; defaultModel?: string; models: Loaded<ModelChoice[]>; primaryAgents: Loaded<PrimaryAgent[]> }): Carried<AgentPicks> {
+export function agentPicksThere({ model, effort, modelAgent, primaryAgent }: AgentPicks, there: { agent?: string; defaultModel?: string; models: Loaded<ModelChoice[]>; primaryAgents: Loaded<PrimaryAgent[]> }): Carried<AgentPicks> {
   const { agent, models, primaryAgents } = there;
-  const lacksModel = model !== undefined && lacks(models, ({ id }) => id === model);
+  const otherAgent = modelAgent !== undefined && modelAgent !== agent;
+  const lacksModel = otherAgent || (model !== undefined && lacks(models, ({ id }) => id === model));
   const keptEffort = lacksModel ? undefined : effortTaken(models, model ?? there.defaultModel, effort);
   const samePrimaryAgent = primaryAgent?.agent === agent ? primaryAgent : undefined;
   const lacksPrimaryAgent = lacks(primaryAgents, ({ id }) => id === samePrimaryAgent?.id);
   return {
     kept: { model: lacksModel ? undefined : model, effort: keptEffort, primaryAgent: lacksPrimaryAgent ? undefined : samePrimaryAgent },
-    checking: (!models && (model !== undefined || effort !== undefined)) || (!primaryAgents && samePrimaryAgent !== undefined),
+    checking: (!models && !otherAgent && (model !== undefined || effort !== undefined)) || (!primaryAgents && samePrimaryAgent !== undefined),
   };
 }
 

@@ -370,10 +370,11 @@ export function NewSession({
   const models = useCheckoutModels(chosen?.id, agent);
   const [modelPick, setModel] = useState<string | undefined>(restored?.model);
   const [effortPick, setEffort] = useState<string | undefined>(restored?.effort);
+  const [modelAgent, setModelAgent] = useState(restored?.modelAgent ?? restored?.agent);
   const sourceAgentGone = !unreachable && fork !== undefined && pickedAgent !== undefined && pickedAgent !== agent;
   const primaryAgents = useCheckoutPrimaryAgents(chosen?.id, agent);
   const [primaryAgentPick, setPickedPrimaryAgent] = useState<AgentPicks['primaryAgent']>(restored?.primaryAgent);
-  const agentPicks = { model: modelPick, effort: effortPick, primaryAgent: primaryAgentPick };
+  const agentPicks = { model: modelPick, effort: effortPick, modelAgent, primaryAgent: primaryAgentPick };
   const agentCarried = moved ? agentPicksThere(agentPicks, { agent, defaultModel: defaultPick?.model, models: models.listed, primaryAgents: primaryAgents.listed }) : { kept: agentPicks, checking: false };
   const pickedModel = sourceAgentGone ? undefined : agentCarried.kept.model;
   const pickedEffort = sourceAgentGone ? undefined : agentCarried.kept.effort;
@@ -393,7 +394,7 @@ export function NewSession({
   const suggested = !chosen || namesBranch ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
   const kept = useDraft(NEW_SESSION_DRAFT);
   const holdsDraft = !!kept && holdsPrompt(kept);
-  const choices: NewSessionChoices | undefined = chosen && { projectId: chosen.id, fork, workingCopy: offersWorktrees && !pickedInCheckout ? workingCopy : pickedWorkingCopy, base: basePick, existing: existingPick, branch: editedBranch, issue: pickedIssue, agent: pickedAgent, model: sourceAgentGone ? undefined : modelPick, effort: sourceAgentGone ? undefined : effortPick, primaryAgent: primaryAgentPick, approvalMode: pickedMode, carried: moved ? carried : undefined };
+  const choices: NewSessionChoices | undefined = chosen && { projectId: chosen.id, fork, workingCopy: offersWorktrees && !pickedInCheckout ? workingCopy : pickedWorkingCopy, base: basePick, existing: existingPick, branch: editedBranch, issue: pickedIssue, agent: pickedAgent, model: sourceAgentGone ? undefined : modelPick, effort: sourceAgentGone ? undefined : effortPick, modelAgent, primaryAgent: primaryAgentPick, approvalMode: pickedMode, carried: moved ? carried : undefined };
   const keptChoices = JSON.stringify(choices);
   useEffect(() => {
     if (choices) drafts.keepPart(NEW_SESSION_DRAFT, 'choices', choices);
@@ -665,10 +666,12 @@ export function NewSession({
                     onModel={(picked) => {
                       setModel(picked);
                       setEffort(undefined);
+                      setModelAgent(agent);
                     }}
                     onEffort={(picked) => {
                       setModel(pickedModel);
                       setEffort(picked);
+                      setModelAgent(agent);
                     }}
                   />
                   <Select<ApprovalMode>

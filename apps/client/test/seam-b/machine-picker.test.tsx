@@ -389,6 +389,26 @@ describe('what the picked machine offers', () => {
     expect(await started(main)).toMatchObject({ projectId: there.id, model: 'big' });
   });
 
+  it.each([
+    ['can’t be listed', (): ModelChoice[] => { throw new Error('OpenCode did not answer.'); }],
+    ['hold one of the same name', () => [model('big')]],
+  ])('drops the model of an agent it lacks when its models %s', async (_, onDesk) => {
+    const main = start(
+      { environments: [environment('native', { agents: agents('OpenCode', 'Codex') }), environment(nameOnMachine(DESK, 'native'))] },
+      { 'projects.models': ({ id }) => (id === here.id ? [model('big')] : onDesk()) },
+    );
+    startNewSession();
+    fireEvent.click(form().getByRole('button', { name: 'Agent' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Codex' }));
+    fireEvent.click(form().getByRole('button', { name: /^Agent options/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'big' }));
+    typeIn(composer(), 'Do it');
+    pickMachine('desk');
+    const params = await started(main);
+    expect(params).toMatchObject({ projectId: there.id, agent: 'OpenCode' });
+    expect(params).not.toHaveProperty('model', 'big');
+  });
+
   it('is still checked when the form is left meanwhile', async () => {
     let answer: (models: ModelChoice[]) => void = () => {};
     const main = start({}, { 'projects.models': ({ id }) => (id === here.id ? [model('big')] : new Promise((resolve) => (answer = resolve))) });
