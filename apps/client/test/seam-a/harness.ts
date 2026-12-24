@@ -8,6 +8,7 @@ import { createLoom, type Loom } from '../../src/main/loom';
 import type { Clock, TimerHandle } from '../../src/main/clock';
 import type { AgentAdapter } from '../../src/main/agents/adapter';
 import type { Agent } from '../../src/main/agents/registry';
+import type { LinkingOptions } from '../../src/main/machines/machines';
 import type { PageEngine } from '../../src/main/browser/page';
 import type { Updater } from '../../src/main/updates';
 import type { LinkedLooms } from '../../src/main/machines/linked-looms';
@@ -156,6 +157,7 @@ export async function startMain(
     chooseImage?: (defaultPath?: string) => Promise<string | null>;
     readUsage?: boolean;
     browser?: PageEngine;
+    linking?: LinkingOptions;
     linkedLooms?: LinkedLooms;
   } = {},
 ): Promise<MainHarness> {
@@ -223,6 +225,7 @@ export async function startMain(
     chooseImage: options.chooseImage,
     readUsage: options.readUsage ?? false,
     browser: options.browser,
+    linking: options.linking,
     linkedLooms: options.linkedLooms,
     bridgePath: options.bridgePath ?? realBridgePath,
     spawnBridge: (command, args, env) => {

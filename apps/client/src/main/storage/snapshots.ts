@@ -1,8 +1,9 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Sqlite } from './sqlite';
 
 export const SNAPSHOTS_DIR = 'snapshots';
+const RESTORES_FILE = 'snapshot-restores';
 const KEEP = 3;
 const SNAPSHOT_NAME = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z-v\d+\.db$/;
 
@@ -29,12 +30,24 @@ export function takeSnapshot(sqlite: Sqlite, userDataDir: string, version: numbe
 export function restoreLatestSnapshot(databasePath: string, userDataDir: string, now: number): void {
   const latest = listSnapshots(userDataDir).at(-1);
   if (!latest) throw new Error('there is no snapshot to restore');
+  countRestore(userDataDir);
   // Never over an earlier damaged file: renaming onto it would delete it.
   const aside = unused(now, (t) => `${databasePath}.damaged-${stamp(t)}`, ['', '-wal', '-shm']);
   for (const suffix of ['', '-wal', '-shm']) {
     if (existsSync(databasePath + suffix)) renameSync(databasePath + suffix, aside + suffix);
   }
   copyFileSync(latest, databasePath);
+}
+
+export function restoresSoFar(userDataDir: string): number {
+  const path = join(userDataDir, RESTORES_FILE);
+  return existsSync(path) ? Number.parseInt(readFileSync(path, 'utf8'), 10) || 0 : 0;
+}
+
+function countRestore(userDataDir: string): void {
+  const path = join(userDataDir, RESTORES_FILE);
+  writeFileSync(`${path}.new`, String(restoresSoFar(userDataDir) + 1), { flush: true });
+  renameSync(`${path}.new`, path);
 }
 
 function unused(now: number, at: (time: number) => string, suffixes = ['']): string {

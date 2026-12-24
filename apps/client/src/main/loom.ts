@@ -33,6 +33,7 @@ import { Schedules } from './sessions/schedules';
 import { searchConversations } from './sessions/conversation-search';
 import { namer } from './sessions/smart-names';
 import { Notifications, type DesktopNotification } from './notifications';
+import { Machines, type LinkingOptions } from './machines/machines';
 import { openIn, type Opener } from './sessions/open-in';
 import { Panels } from './sessions/panels';
 import { SessionForge } from './sessions/session-forge';
@@ -55,7 +56,7 @@ import { isWebLink } from '../shared/links';
 import { Dates, dateSettingsOf, ownLocale } from '../shared/dates';
 import type { Schedule } from '../shared/schedules';
 import type { MachineInView } from '../shared/machines';
-import type { LinkedLooms } from './machines/linked-looms';
+import type { LinkedLoom, LinkedLooms } from './machines/linked-looms';
 import { MergedApi } from './machines/merged-api';
 
 export interface LoomOptions {
@@ -81,6 +82,7 @@ export interface LoomOptions {
   sendFeedback?: (feedback: Feedback) => void;
   readUsage?: boolean;
   browser?: PageEngine;
+  linking?: LinkingOptions;
   linkedLooms?: LinkedLooms;
 }
 
@@ -93,9 +95,9 @@ export interface Loom {
 type OwnLoom = Pick<Loom, 'close'> & { api: LoomApi };
 
 export async function createLoom(options: LoomOptions): Promise<Loom> {
-  const own = await createOwnLoom(options);
-  if (!options.linkedLooms) return { ...own, ownApi: own.api };
-  const merged = new MergedApi(own.api, options.linkedLooms, options.clock);
+  const links = new Topic<readonly LinkedLoom[]>([]);
+  const own = await createOwnLoom(options, links);
+  const merged = new MergedApi(own.api, options.linkedLooms ?? links, options.clock);
   return {
     api: merged,
     ownApi: own.api,
@@ -106,13 +108,13 @@ export async function createLoom(options: LoomOptions): Promise<Loom> {
   };
 }
 
-async function createOwnLoom(options: LoomOptions): Promise<OwnLoom> {
+async function createOwnLoom(options: LoomOptions, links: Topic<readonly LinkedLoom[]>): Promise<OwnLoom> {
   const database = new Topic<DatabaseStatus>({ state: 'ok' });
   const open = () => openDatabase(options.userDataDir, { now: () => options.clock.now(), driver: options.sqliteDriver });
   const updates = new Updates(options.updater, options.clock);
   let started: OwnLoom | undefined;
   try {
-    started = await startLoom(options, await open(), database, updates);
+    started = await startLoom(options, await open(), database, updates, links);
     updates.start();
     return started;
   } catch (error) {
@@ -125,7 +127,7 @@ async function createOwnLoom(options: LoomOptions): Promise<OwnLoom> {
   const restore = async () => {
     restoreLatestSnapshot(join(options.userDataDir, DATABASE_FILE), options.userDataDir, options.clock.now());
     try {
-      started = await startLoom(options, await open(), database, updates);
+      started = await startLoom(options, await open(), database, updates, links);
     } catch (error) {
       if (error instanceof DatabaseDamagedError) database.set(damaged(options.userDataDir, error));
       throw error;
@@ -173,7 +175,7 @@ function damaged(userDataDir: string, error: DatabaseDamagedError): DatabaseStat
   return { state: 'damaged', path: error.path, problem: error.problem, snapshots: listSnapshots(userDataDir).reverse() };
 }
 
-async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic<DatabaseStatus>, updates: Updates): Promise<OwnLoom> {
+async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic<DatabaseStatus>, updates: Updates, links: Topic<readonly LinkedLoom[]>): Promise<OwnLoom> {
   const spawnBridge: SpawnBridge = options.spawnBridge ?? ((command, args, env) => spawn(command, args, { stdio: 'pipe', env: { ...process.env, ...env } }));
 
   const claudeWrapper = new WrapperInstaller({ ...(options.claudeWrapper ?? { release: CLAUDE_AGENT_ACP, source: GITHUB_RELEASES }), userDataDir: options.userDataDir });
@@ -489,7 +491,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   });
   const browser = new Browser({ engine: options.browser, on: () => settingsService.value.browser, session: sessionOf, sites });
   const attachments = new Attachments(options.userDataDir);
-  await attachments.clearUploads();
+  await attachments.clearUploads().catch((error: unknown) => console.warn('could not clear the unfinished uploads:', error));
   const browserTools = new BrowserTools({
     browser,
     sites,
@@ -687,7 +689,9 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     });
   };
 
-  const topics: { [T in Exclude<keyof Topics, keyof TopicParams>]: Topic<Topics[T]> } = { environments, projects, removedProjects, settings, sessions, database, openSession, update: updates.status, about: about.topic, usage, subscriptionLimits: knownLimits.topic, leftoverWorktrees, schedules: scheduleList, cleanupNotice, nestedSessionAction, agentRecovered, machinesInView: new Topic<MachineInView[]>([]) };
+  const machines = await Machines.load({ ...options.linking, db, userDataDir: options.userDataDir, appVersion: options.appVersion, clock: options.clock, links });
+
+  const topics: { [T in Exclude<keyof Topics, keyof TopicParams>]: Topic<Topics[T]> } = { environments, projects, removedProjects, settings, sessions, database, openSession, update: updates.status, about: about.topic, usage, subscriptionLimits: knownLimits.topic, leftoverWorktrees, schedules: scheduleList, cleanupNotice, nestedSessionAction, agentRecovered, machines: machines.topic, machinesInView: new Topic<MachineInView[]>([]) };
   const paramTopics: { [T in keyof TopicParams]: (params: TopicParams[T], listener: (value: Topics[T]) => void) => () => void } = {
     transcript: ({ sessionId }, listener) => sessionService.subscribeTranscript(sessionId, listener),
     agentRun: ({ sessionId }, listener) => sessionService.subscribeAgentRun(sessionId, listener),
@@ -922,6 +926,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     'schedules.runNow': (params) => scheduler.runNow(params),
     'schedules.delete': (params) => scheduler.delete(params),
     'worktrees.findLeftovers': () => findLeftovers(),
+    ...machines.commands,
     'worktrees.removeLeftover': async (params) => {
       const result = await sessionService.removeLeftover(params);
       if (result.removed) refreshLeftovers();
@@ -947,9 +952,12 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     },
   };
 
+  void machines.start(api).catch((error: unknown) => console.error('could not start the links to other machines:', error));
+
   return {
     api,
     close: async () => {
+      await machines.stop();
       unwatchFirstReady();
       await adoptingDefaultAgent;
       updates.stop();

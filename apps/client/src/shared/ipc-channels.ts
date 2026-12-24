@@ -6,6 +6,6 @@ export const IPC = {
   topic: 'loom:topic',
 } as const;
 
-export type CommandAnswer = { result: unknown } | { error: string };
+export type CommandAnswer = { result: unknown } | { error: string; expected?: boolean };
 
 export type PageLoadId = string & { readonly __brand: 'PageLoadId' };

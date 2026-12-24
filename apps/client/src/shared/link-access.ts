@@ -141,6 +141,14 @@ const COMMAND_ACCESS = {
   'schedules.runNow': 'this-loom',
   'schedules.delete': 'this-loom',
   'worktrees.removeLeftover': 'this-loom',
+  'machines.setAccess': 'this-loom',
+  'machines.setPort': 'this-loom',
+  'machines.renameThis': 'this-loom',
+  'machines.newCode': 'this-loom',
+  'machines.link': 'this-loom',
+  'machines.rename': 'this-loom',
+  'machines.setAddress': 'this-loom',
+  'machines.remove': 'this-loom',
 } as const satisfies Record<CommandName, LinkAccess>;
 
 const TOPIC_ACCESS = {
@@ -171,6 +179,7 @@ const TOPIC_ACCESS = {
   cleanupNotice: 'this-loom',
   nestedSessionAction: 'this-loom',
   agentRecovered: 'this-loom',
+  machines: 'this-loom',
   machinesInView: 'this-loom',
 } as const satisfies Record<TopicName, LinkAccess>;
 

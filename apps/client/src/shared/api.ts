@@ -1,8 +1,8 @@
+import type { MachineNumber } from './machine-ids';
+import type { LinkMachineParams, MachineInView, Machines } from './machines';
 import type { Appearance } from './appearance';
 import type { BrowserPage, Control, Point, Rect } from './browser';
 import type { DateSettings } from './dates';
-import type { MachineNumber } from './machine-ids';
-import type { MachineInView } from './machines';
 import type { LayoutSettings, PanelArea, PanelDimension, PanelKind, PanelStack, SessionPanels } from './panels';
 import type { ProjectColor } from './projects';
 import type { Schedule, ScheduleDraft } from './schedules';
@@ -1588,6 +1588,14 @@ export interface Commands {
   'schedules.setPaused': { params: { id: number; paused: boolean }; result: void };
   'schedules.runNow': { params: { id: number }; result: Session };
   'schedules.delete': { params: { id: number }; result: void };
+  'machines.setAccess': { params: { on: boolean }; result: void };
+  'machines.setPort': { params: { port: number }; result: void };
+  'machines.renameThis': { params: { name: string }; result: string };
+  'machines.newCode': { params: void; result: void };
+  'machines.link': { params: LinkMachineParams; result: void };
+  'machines.rename': { params: { number: MachineNumber; name: string }; result: string };
+  'machines.setAddress': { params: { number: MachineNumber; address: string }; result: string };
+  'machines.remove': { params: { number: MachineNumber }; result: void };
   'worktrees.removeLeftover': { params: { projectId: number; path: string; discard?: boolean }; result: RemoveLeftoverResult };
 }
 
@@ -1619,6 +1627,7 @@ export interface Topics {
   cleanupNotice: CleanupNotice | null;
   nestedSessionAction: NestedSessionAction | null;
   agentRecovered: AgentRecovery | null;
+  machines: Machines;
   machinesInView: MachineInView[];
 }
 

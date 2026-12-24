@@ -1,6 +1,6 @@
 import type { ArchiveResult, Checkout, ConversationMatch, DeleteResult, EnvironmentStatus, ForgeItemRef, NewAttachment, Project, RemovedProject, RemoveProjectResult, Session, SubscriptionLimits, TerminalInfo, TranscriptItem, UnsavedSession } from '../../shared/api';
 import { UserError } from '../../shared/errors';
-import { idOnMachine, machineOf, machineOfName, nameOnMachine, ownIdOf, ownNameOf, type MachineNumber } from '../../shared/machine-ids';
+import { idOnMachine, isOwnId, machineOf, machineOfName, nameOnMachine, ownIdOf, ownNameOf, type MachineNumber } from '../../shared/machine-ids';
 import { PANEL_AREAS, terminalOf, terminalPanel, type PanelAreaState, type PanelId, type PanelStackState, type SessionPanels } from '../../shared/panels';
 
 export interface MachineIds {
@@ -11,7 +11,11 @@ export interface MachineIds {
 export type Translate<T> = (value: T, ids: MachineIds) => T;
 
 export function idsHere(machine: MachineNumber): MachineIds {
-  return { id: (id) => idOnMachine(machine, id), name: (name) => nameOnMachine(machine, name) };
+  const id = (id: number) => {
+    if (!isOwnId(id)) throw new Error('a linked machine sent an id that is not one of its own');
+    return idOnMachine(machine, id);
+  };
+  return { id, name: (name) => nameOnMachine(machine, name) };
 }
 
 export function idsOnOwner(machine: MachineNumber): MachineIds {

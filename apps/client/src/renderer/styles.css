@@ -658,8 +658,8 @@ button.search { border: 0; width: 100%; text-align: left; }
 .danger { background: var(--err); color: var(--bg); border-color: var(--err); }
 .warn-icon, .flag-missing { color: var(--err); }
 
-.database-problem { max-width: 720px; margin: 60px auto; padding: 0 24px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
-.database-problem h1 { display: flex; gap: 8px; align-items: center; font-size: 18px; color: var(--err); }
+.database-problem, .window-problem { max-width: 720px; margin: 60px auto; padding: 0 24px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.database-problem h1, .window-problem h1 { display: flex; gap: 8px; align-items: center; font-size: 18px; color: var(--err); }
 .database-problem ul { margin: 0; padding-left: 20px; }
 .database-problem code { word-break: break-all; }
 .database-problem .error { color: var(--err); }
@@ -1217,6 +1217,20 @@ textarea.text-setting { resize: vertical; field-sizing: content; min-height: 4.5
 input.toggle { width: 16px; height: 16px; margin: 3px 0 0; accent-color: var(--accent); cursor: pointer; }
 input.toggle:disabled { cursor: not-allowed; }
 .table-scroll { overflow-x: auto; }
+.address-list { list-style: none; margin: 0; padding: 0; text-align: right; }
+.machine-code { font-size: 16px; letter-spacing: .04em; }
+.machine-code + .muted { margin: 2px 0 6px; font-size: 12px; }
+.one-time-code { display: flex; flex-direction: column; align-items: flex-end; }
+.one-time-code [role="status"] + button { margin-top: 6px; }
+.link-machine { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 16px; padding: 6px 0 12px; }
+.link-machine label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.link-machine label.check { flex-direction: row; align-items: center; gap: 8px; }
+.link-machine label.check, .link-machine button, .link-machine .err { grid-column: 1 / -1; justify-self: start; }
+.linked-machines td { vertical-align: top; }
+.linked-machines .setting-form { align-items: flex-start; }
+.linked-machines .text-setting { width: 17ch; }
+.linked-machines td:nth-child(2) .text-setting { width: calc(21ch + 18px); }
+.linked-machines .row { align-items: flex-start; }
 @container (max-width: 640px) {
   .settings-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .settings-side { border-right: 0; border-bottom: 1px solid var(--line); padding: 16px 56px 12px 20px; }

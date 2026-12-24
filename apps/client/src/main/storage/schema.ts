@@ -285,6 +285,16 @@ export interface RepositoryOriginsTable {
   origin: string | null;
 }
 
+export interface MachineLinksTable {
+  number: Generated<number>;
+  public_key: string;
+  name: string;
+  given_name: string | null;
+  address: string | null;
+  reaches_this: number;
+  version: string;
+}
+
 export interface Schema {
   settings: SettingsTable;
   projects: ProjectsTable;
@@ -309,4 +319,5 @@ export interface Schema {
   usage_baseline: UsageBaselineTable;
   usage_steps: UsageStepsTable;
   agent_billing: AgentBillingTable;
+  machine_links: MachineLinksTable;
 }

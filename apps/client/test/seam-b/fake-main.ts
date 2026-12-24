@@ -31,7 +31,7 @@ export const HIDDEN_PANELS: SessionPanels = { side: { panels: ['changes'], shown
 
 type Handlers = { [C in CommandName]: (params: Commands[C]['params']) => Commands[C]['result'] | Promise<Commands[C]['result']> };
 
-type PlainTopics = Pick<Topics, 'environments' | 'projects' | 'removedProjects' | 'settings' | 'sessions' | 'database' | 'openSession' | 'update' | 'about' | 'usage' | 'subscriptionLimits' | 'leftoverWorktrees' | 'cleanupNotice' | 'nestedSessionAction' | 'agentRecovered' | 'schedules' | 'machinesInView'>;
+type PlainTopics = Pick<Topics, 'environments' | 'projects' | 'removedProjects' | 'settings' | 'sessions' | 'database' | 'openSession' | 'update' | 'about' | 'usage' | 'subscriptionLimits' | 'leftoverWorktrees' | 'cleanupNotice' | 'nestedSessionAction' | 'agentRecovered' | 'schedules' | 'machines' | 'machinesInView'>;
 
 const EMPTY: { [T in TopicName]: Topics[T] } = {
   environments: [],
@@ -61,6 +61,7 @@ const EMPTY: { [T in TopicName]: Topics[T] } = {
   nestedSessionAction: null,
   agentRecovered: null,
   schedules: [],
+  machines: { access: { on: false, name: 'workstation', port: 24618, addresses: [], code: null }, linked: [] },
   machinesInView: [],
 };
 
@@ -269,6 +270,14 @@ export class FakeMain implements LoomApi {
         throw new Error('schedules.runNow is not scripted');
       },
       'schedules.delete': () => {},
+      'machines.setAccess': () => {},
+      'machines.setPort': () => {},
+      'machines.renameThis': ({ name }) => name,
+      'machines.newCode': () => {},
+      'machines.link': () => {},
+      'machines.rename': ({ name }) => name,
+      'machines.setAddress': ({ address }) => address,
+      'machines.remove': () => {},
       ...handlers,
     };
   }

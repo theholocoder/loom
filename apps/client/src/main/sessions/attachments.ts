@@ -2,7 +2,7 @@ import { UserError } from '../../shared/errors';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { copyFile, mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import {
@@ -56,6 +56,10 @@ export interface AttachmentEnvironment {
   request: BridgeCall;
   folder: string;
   local: boolean;
+}
+
+export function isKeptByLoom(userDataDir: string, path: string): boolean {
+  return isAbsolute(path) && [UPLOADS_FOLDER, ATTACHMENTS_FOLDER].some((folder) => resolve(path).startsWith(join(userDataDir, folder) + sep));
 }
 
 export class Attachments {
