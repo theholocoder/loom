@@ -12,6 +12,14 @@ const COMMAND_ACCESS = {
   'projects.list': 'session-machine',
   'projects.link': 'session-machine',
   'projects.restorable': 'session-machine',
+  'projects.cloneSource': 'session-machine',
+  'projects.ignoredFiles': 'session-machine',
+  'projects.readIgnoredFile': 'session-machine',
+  'projects.cloneFolder': 'session-machine',
+  'projects.clone': 'session-machine',
+  'projects.writeClonedFile': 'session-machine',
+  'projects.finishClone': 'session-machine',
+  'projects.cancelClone': 'session-machine',
   'projects.remove': 'session-machine',
   'projects.setBranchPrefix': 'session-machine',
   'projects.edit': 'session-machine',
@@ -153,6 +161,10 @@ const COMMAND_ACCESS = {
   'machines.rename': 'this-loom',
   'machines.setAddress': 'this-loom',
   'machines.remove': 'this-loom',
+  'machines.update': 'this-loom',
+  'clones.start': 'this-loom',
+  'clones.retry': 'this-loom',
+  'clones.dismiss': 'this-loom',
 } as const satisfies Record<CommandName, LinkAccess>;
 
 const TOPIC_ACCESS = {
@@ -185,6 +197,8 @@ const TOPIC_ACCESS = {
   agentRecovered: 'this-loom',
   machines: 'this-loom',
   machinesInView: 'this-loom',
+  projectClone: 'session-machine',
+  clones: 'this-loom',
 } as const satisfies Record<TopicName, LinkAccess>;
 
 export type CommandsWith<A extends LinkAccess> = { [C in CommandName]: (typeof COMMAND_ACCESS)[C] extends A ? C : never }[CommandName];

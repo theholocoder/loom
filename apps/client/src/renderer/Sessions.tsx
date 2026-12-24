@@ -13,12 +13,15 @@ import { panelsIn } from '../shared/panels';
 import { withElementsFolded } from '../shared/picked-elements';
 import { replyExcerpt, replyPrompt } from '../shared/quotes';
 import { ErrorText } from './ErrorText';
-import { machineOf, THIS_MACHINE, type MachineNumber } from '../shared/machine-ids';
+import { machineOf, machineOfName, THIS_MACHINE, type MachineNumber } from '../shared/machine-ids';
 import { useApi, useTopic } from './api';
 import { inSentence, runsHere, useMachineRunning, useUsableMachines } from './machines';
 import { agentPicksThere, branchPicksThere, carriedTo, type AgentPicks, type BranchPicks, type CarriedPicks, type ExistingPick } from './carried-picks';
+import { cloneOn, CloneRows, useCloneSetup, type ClonePick, type Ticks } from './CloneSetup';
 import { MachinePicker } from './MachinePicker';
+import type { StartedClone } from './Clones';
 import { useSessionPlaces, type StartingPlace } from './session-places';
+import type { CloneElsewhere } from '../shared/clones';
 import { groupIdOf, onePerGroup, useShownProjects, type ShownProject } from './shown-projects';
 import { useDates } from './dates';
 import { SearchPicker, type Loaded, type PickerOption } from './SearchPicker';
@@ -76,6 +79,7 @@ import { forkableLength, forkedLength, type ForkableItem } from '../shared/fork'
 const NEW_SESSION_DRAFT = 'new-session';
 const SETUP_DRAFT = 'setup:';
 const setupDraft = (id: number) => `${SETUP_DRAFT}${id}`;
+const cloneDraft = (id: string) => `clone:${id}`;
 const idOfDraft = (prefix: string, owner: string) => (owner.startsWith(prefix) ? Number(owner.slice(prefix.length)) : undefined);
 
 type DraftParts = ReadonlyMap<string, unknown>;
@@ -209,6 +213,30 @@ export interface NewSessionChoices extends BranchPicks, AgentPicks {
   approvalMode?: ApprovalMode;
   carried?: CarriedPicks;
   insteadOf?: StartingPlace['insteadOf'];
+  clone?: ClonePick;
+  ticks?: Ticks;
+}
+
+export function useCloneDrafts(): { started: (clone: StartedClone) => void; takeBack: (clone: CloneElsewhere) => { projectId: number; restore: NewSessionRestore }; discard: (clone: CloneElsewhere) => void } {
+  const drafts = useDraftKeeper();
+  const choicesFor = (clone: CloneElsewhere, parts: DraftParts | undefined, clonedAs: number | undefined): NewSessionChoices => {
+    const kept: NewSessionChoices = draftChoices(parts) ?? { projectId: clone.projectId, clone: { environmentId: clone.environmentId, path: clone.path } };
+    return clonedAs === undefined ? kept : { ...kept, projectId: clonedAs, clone: undefined, carried: carriedTo(clonedAs) };
+  };
+  return {
+    started: (clone) => {
+      const parts = drafts.take(cloneDraft(clone.id));
+      drafts.keep(setupDraft(clone.sessionId), { text: draftText(parts) || clone.prompt, files: draftFiles(parts), choices: choicesFor(clone, parts, clone.clonedAs) });
+    },
+    takeBack: (clone) => {
+      const parts = drafts.take(cloneDraft(clone.id));
+      const choices = choicesFor(clone, parts, clone.state === 'failed' ? clone.clonedAs : undefined);
+      const text = draftText(parts) || clone.prompt;
+      drafts.keep(NEW_SESSION_DRAFT, { text, caret: text.length, files: draftFiles(parts), choices });
+      return { projectId: choices.projectId, restore: { choices, ...(clone.state === 'failed' && { error: clone.error }) } };
+    },
+    discard: (clone) => void drafts.take(cloneDraft(clone.id)),
+  };
 }
 
 function choicesOf(session: Session): NewSessionChoices {
@@ -282,6 +310,7 @@ export function NewSession({
   restore,
   revisits = 0,
   onStarted,
+  onCloning,
   onLeave,
   onDiscard,
 }: {
@@ -292,6 +321,7 @@ export function NewSession({
   restore?: NewSessionRestore;
   revisits?: number;
   onStarted: (session: Session) => void;
+  onCloning: (id: string) => void;
   onLeave: () => void;
   onDiscard: () => void;
 }) {
@@ -319,14 +349,28 @@ export function NewSession({
   const hidden = !found && lastPicked?.id === projectId && isHidden(lastPicked, projects, hasLinkedMachines) ? lastPicked : undefined;
   const chosen = found ?? hidden ?? (projects[0] && places.startFrom(projects[0]).project);
   if (chosen && chosen.id !== projectId) setProjectId(chosen.id);
-  const machine = useMachineRunning(chosen?.id ?? THIS_MACHINE);
-  const unreachable = !!hidden || !!machine?.reconnecting;
   const fork = restored?.fork;
+  const [clonePick, setClonePick] = useState<ClonePick | undefined>(restored?.clone);
+  const [ticks, setTicks] = useState<Ticks>(restored?.ticks ?? {});
+  const clonedMeanwhile = chosen && clonePick ? places.on(chosen, machineOfName(clonePick.environmentId)) : undefined;
+  if (clonedMeanwhile) {
+    setClonePick(undefined);
+    setProjectId(clonedMeanwhile.id);
+    setCarried(carriedTo(clonedMeanwhile.id));
+  }
+  const clone = clonedMeanwhile ? undefined : clonePick;
+  const machine = useMachineRunning(chosen?.id ?? THIS_MACHINE);
+  const machineChosen = clone ? machineOfName(clone.environmentId) : machineOf(chosen?.id ?? THIS_MACHINE);
+  const whyNoClone = chosen && clone && places.whyNotClone(chosen, machineChosen);
+  const cloneSetup = useCloneSetup(chosen, clone, ticks, whyNoClone === undefined);
+  const unreachable = !!hidden || !!machine?.reconnecting || whyNoClone !== undefined;
+  const readId = clone ? undefined : chosen?.id;
+  const environmentId = clone?.environmentId ?? chosen?.checkout.environmentId;
   const [pickedWorkingCopy, setPickedWorkingCopy] = useState<FormWorkingCopy | undefined>(restored?.workingCopy ?? initialWorkingCopy?.workingCopy);
   const [basePick, setPickedBase] = useState<ExistingBranch | undefined>(restored?.base);
   const [existingPick, setExistingPick] = useState<ExistingPick | undefined>(restored ? restored.existing : initialWorkingCopy?.workingCopy === 'existing' ? initialWorkingCopy.existing : undefined);
   const noGit = !!chosen?.checkout.noGit;
-  const { listed, refresh, refreshing } = useBranches(chosen?.id, noGit);
+  const { listed, refresh, refreshing } = useBranches(readId, noGit);
   const branches = listed && 'value' in listed ? listed.value : undefined;
   const unlisted = listed && 'error' in listed ? listed : undefined;
   const moved = carried !== undefined && carried.to === chosen?.id;
@@ -342,8 +386,8 @@ export function NewSession({
   const pickedPlace = whereBranchIs(pickedExisting, branches);
   const pickedInCheckout = pickedWorkingCopy === 'existing' && pickedPlace === 'checkout';
   const existing = forkedIn === 'worktree' ? { worktree: fork!.worktree! } : pickedPlace === 'checkout' ? undefined : pickedPlace;
-  const offersExisting = !branches || !!existing || existingOptions(branches).length > 0;
-  const offersWorktrees = !noGit && (!branches || branches.bases.length > 0 || offersExisting);
+  const offersExisting = !clone && (!branches || !!existing || existingOptions(branches).length > 0);
+  const offersWorktrees = !noGit && (!!clone || !branches || branches.bases.length > 0 || offersExisting);
   const workingCopyInProject = (): WorkingCopyChoice => {
     const wanted = !offersWorktrees || pickedInCheckout ? 'checkout' : ((pickedWorkingCopy === 'copy' ? undefined : pickedWorkingCopy) ?? chosen?.defaultWorkingCopy ?? 'worktree');
     return wanted === 'existing' && !offersExisting ? 'worktree' : wanted;
@@ -365,8 +409,8 @@ export function NewSession({
   const branchErrorId = useId();
   const environments = useTopic('environments');
   const settings = useTopic('settings');
-  const agentsOff = useAgentsOff(chosen?.checkout.environmentId);
-  const readyAgents = readyAgentsOf(environments, chosen, agentsOff);
+  const agentsOff = useAgentsOff(environmentId);
+  const readyAgents = readyAgentsOf(environments, environmentId, agentsOff);
   const [pickedAgent, setPickedAgent] = useState<string | undefined>(restored?.agent);
   const [modelPick, setModel] = useState<string | undefined>(restored?.model);
   const [effortPick, setEffort] = useState<string | undefined>(restored?.effort);
@@ -376,28 +420,28 @@ export function NewSession({
   const agent = agentAmong(readyAgents, agentOfPicks ?? pickedAgent, agentsOff.includes(chosen?.defaultAgent ?? '') ? undefined : chosen?.defaultAgent);
   const agentName = agent ?? 'the agent';
   const defaultPick = agent !== undefined && agent === chosen?.defaultAgent ? chosen.defaultModel : undefined;
-  const models = useCheckoutModels(chosen?.id, agent);
+  const models = useCheckoutModels(readId, agent);
   const forOtherAgent = !unreachable && modelAgent !== undefined && modelAgent !== agent;
-  const primaryAgents = useCheckoutPrimaryAgents(chosen?.id, agent);
+  const primaryAgents = useCheckoutPrimaryAgents(readId, agent);
   const agentPicks: AgentPicks = { ...(!forOtherAgent && { model: modelPick, effort: effortPick }), primaryAgent: primaryAgentPick };
   const agentCarried = moved ? agentPicksThere(agentPicks, { agent, defaultModel: defaultPick?.model, models: models.listed, primaryAgents: primaryAgents.listed }) : { kept: agentPicks, checking: false };
   const { model: pickedModel, effort: pickedEffort, primaryAgent: pickedPrimaryAgent } = agentCarried.kept;
-  const checkingPicks = branchesCarried.checking || agentCarried.checking;
+  const checkingPicks = !clone && (branchesCarried.checking || agentCarried.checking);
   const primaryAgent = pickedPrimaryAgent && pickedPrimaryAgent.agent === agent ? pickedPrimaryAgent.id : undefined;
   const model = pickedModel ?? defaultPick?.model;
   const defaultEffort = pickedModel === undefined ? defaultPick?.effort : undefined;
   const effort = pickedEffort ?? defaultEffort;
   const efforts = effortsOf(models.listed, model);
-  const { commands, refresh: refreshCommands } = useAgentCommands(chosen?.id, undefined, agent);
+  const { commands, refresh: refreshCommands } = useAgentCommands(readId, undefined, agent);
   const approvalModeDefault = settings?.approvalModeDefault ?? 'supervised';
   const [pickedMode, setApprovalMode] = useState<ApprovalMode | undefined>(restored?.approvalMode);
   const approvalMode = pickedMode ?? approvalModeDefault;
-  const smartNamesOn = useSmartNamesOn(chosen?.checkout.environmentId);
+  const smartNamesOn = useSmartNamesOn(environmentId);
   const namesBranch = namedByModel({ smartNamesOn, startedBySession: false, issue: !!issue }).branch;
   const suggested = !chosen || namesBranch ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
   const kept = useDraft(NEW_SESSION_DRAFT);
   const holdsDraft = !!kept && holdsPrompt(kept);
-  const choices: NewSessionChoices | undefined = chosen && { projectId: chosen.id, fork, workingCopy: offersWorktrees && !pickedInCheckout ? workingCopy : pickedWorkingCopy, base: basePick, existing: existingPick, branch: editedBranch, issue: pickedIssue, agent: pickedAgent, model: modelPick, effort: effortPick, modelAgent, primaryAgent: primaryAgentPick, approvalMode: pickedMode, carried: moved ? carried : undefined, insteadOf };
+  const choices: NewSessionChoices | undefined = chosen && { projectId: chosen.id, fork, workingCopy: offersWorktrees && !pickedInCheckout && !clone ? workingCopy : pickedWorkingCopy, base: basePick, existing: existingPick, branch: editedBranch, issue: pickedIssue, agent: pickedAgent, model: modelPick, effort: effortPick, modelAgent, primaryAgent: primaryAgentPick, approvalMode: pickedMode, carried: moved ? carried : undefined, insteadOf, clone, ticks };
   const keptChoices = JSON.stringify(choices);
   useEffect(() => {
     if (choices) drafts.keepPart(NEW_SESSION_DRAFT, 'choices', choices);
@@ -424,6 +468,8 @@ export function NewSession({
     const place = picked ? places.startFrom(picked) : undefined;
     setProjectId(place?.project.id ?? id);
     setInsteadOf(place?.insteadOf);
+    setClonePick(undefined);
+    setTicks({});
     setCarried(undefined);
     setEditedBranch(undefined);
     setIssue(undefined);
@@ -437,29 +483,43 @@ export function NewSession({
   };
   const pickMachine = (number: MachineNumber) => {
     const there = chosen && places.on(chosen, number);
-    if (!there || there.id === chosen.id) return;
-    setProjectId(there.id);
+    if (clone ? number === machineChosen : there?.id === chosen?.id) return;
+    if (there && there.id !== chosen.id) {
+      setProjectId(there.id);
+      setCarried(carriedTo(there.id));
+    }
+    setClonePick(there ? undefined : cloneOn(number));
     setInsteadOf(undefined);
-    setCarried(carriedTo(there.id));
     setError(undefined);
     setFocusRequest((n) => n + 1);
   };
-  const machineChosen = machineOf(chosen?.id ?? THIS_MACHINE);
   const machineName = places.nameOf(machineChosen);
   const showsMachine = hasLinkedMachines || machineChosen !== THIS_MACHINE;
   const whyInstead = found && insteadOf && places.isHereOrLinked(insteadOf.machine) ? places.whyNot(found, insteadOf.machine, insteadOf.purpose) : undefined;
-  const whyAway = chosen && !machine?.reconnecting ? places.whyNot(chosen, machineChosen) : undefined;
+  const whyAway = whyNoClone ?? (chosen && !machine?.reconnecting ? places.whyNot(chosen, machineChosen) : undefined);
   const pickWorkingCopy = (choice: FormWorkingCopy) => {
     if (pickedPlace === 'checkout') setExisting(undefined);
     setPickedWorkingCopy(choice);
   };
   const addProject = useAddProjectThenPick((project) => pickProject(project.id));
 
+  const startClone = async (prompt: string, attachments: NewAttachment[], sent: SentDraft) => {
+    const { id } = await api.invoke('clones.start', {
+      projectId: chosen!.id,
+      ...cloneSetup.destination(),
+      session: { ...workingCopyParams(workingCopy, { branch: editedBranch }), ...(issue && { issue }), agent, approvalMode, prompt, ...(attachments.length > 0 && { attachments }) },
+    });
+    drafts.keep(cloneDraft(id), { text: sent.text, files: sent.files, choices });
+    onCloning(id);
+    return true;
+  };
+
   const start = async (prompt: string, attachments: NewAttachment[], sent: SentDraft) => {
     if (!chosen) return false;
     setError(undefined);
     const params = workingCopyParams(workingCopy, { existing, branch: editedBranch, base: pickedBase });
     try {
+      if (clone) return await startClone(prompt, attachments, sent);
       const taken = effortTaken(models.listed, model, effort);
       const pick = { ...(model !== undefined && { model }), ...(taken !== undefined && { effort: taken }), ...(primaryAgent !== undefined && { primaryAgent }) };
       const session = await api.invoke('sessions.start', { projectId: chosen.id, ...params, ...(fork && { fork: { sessionId: fork.sessionId, itemId: fork.itemId } }), ...(issue ? { issue } : {}), agent, ...pick, approvalMode, prompt, ...(attachments.length ? { attachments } : {}) });
@@ -520,6 +580,7 @@ export function NewSession({
                   {whyInstead} This Session starts on {inSentence(machineChosen, machineName)}.
                 </div>
               )}
+              {clone && <CloneRows pick={clone} ticks={ticks} setup={cloneSetup} machineName={machineName} inWorktree={workingCopy === 'worktree'} onChange={setClonePick} onTicks={setTicks} />}
               {!noGit && (
                 <>
                   <span className="setup-key">Work in</span>
@@ -548,7 +609,7 @@ export function NewSession({
                         />
                       </label>
                     ) : workingCopy === 'checkout' ? (
-                      <FixedBranch name={branches?.checkoutBranch ?? 'Current branch'} />
+                      <FixedBranch name={clone ? 'Default branch' : (branches?.checkoutBranch ?? 'Current branch')} />
                     ) : forkedIn ? (
                       <FixedBranch name={existingKey(existing!).label} />
                     ) : (
@@ -566,7 +627,8 @@ export function NewSession({
                     )}
                     {makesBranch && <span className="muted">from</span>}
                     {workingCopy === 'copy' && <FixedBranch name={existingKey(existing!).label} />}
-                    {workingCopy === 'worktree' && (
+                    {workingCopy === 'worktree' && clone && <FixedBranch name="Default branch" />}
+                    {workingCopy === 'worktree' && !clone && (
                       <SearchPicker
                         label="Branch from"
                         placeholder="Pick a branch"
@@ -581,6 +643,11 @@ export function NewSession({
                     {stale && <FetchWarning error={stale} retrying={refreshing} onRetry={refresh} onClosedUnder={() => setFocusRequest((n) => n + 1)} />}
                   </div>
                 </>
+              )}
+              {clone && !unreachable && (
+                <div className="setup-note muted" role="status">
+                  Loom clones {chosen.name} on {inSentence(machineChosen, machineName)}{cloneSetup.source && 'value' in cloneSetup.source && ` from ${cloneSetup.source.value.url}`}, then sends your prompt. Its models and other branches can't be known before, so this Session starts with {agentName}'s default model.
+                </div>
               )}
               {unreachable && (
                 <div className="setup-note muted" role="status">
@@ -628,13 +695,13 @@ export function NewSession({
               onSend={start}
               onDraftChange={setDraft}
               draftKey={NEW_SESSION_DRAFT}
-              loadFiles={() => api.invoke('projects.files', { id: chosen.id, ...filesRef(workingCopy, { existing, base }) })}
-              loadSubagentTypes={(fresh) => api.invoke('projects.subagentTypes', { id: chosen.id, ...(agent !== undefined && { agent }), fresh })}
+              loadFiles={clone ? undefined : () => api.invoke('projects.files', { id: chosen.id, ...filesRef(workingCopy, { existing, base }) })}
+              loadSubagentTypes={clone ? undefined : (fresh) => api.invoke('projects.subagentTypes', { id: chosen.id, ...(agent !== undefined && { agent }), fresh })}
               commands={commands}
               refreshCommands={refreshCommands}
               canSendEmpty={!!issue && issue.url !== fork?.issueUrl}
               disabled={needsWorktree}
-              held={!!branchError || locatingBranch || checkingPicks || unreachable}
+              held={!!branchError || locatingBranch || checkingPicks || unreachable || cloneSetup.held}
               remarks={<ErrorAlert error={error} />}
               agentPicker={
                 readyAgents.length > 1 && agent !== undefined ? (
@@ -655,28 +722,30 @@ export function NewSession({
               }
               tools={
                 <>
-                  <AgentOptions
-                    agent={agentName}
-                    models={models.listed}
-                    model={model}
-                    efforts={efforts}
-                    effort={effort}
-                    primaryAgent={{ offered: primaryAgents.offered, current: primaryAgent, onPick: (id) => setPickedPrimaryAgent({ agent, id }), onDefault: () => setPickedPrimaryAgent(undefined) }}
-                    onOpen={() => {
-                      models.refresh();
-                      primaryAgents.refresh();
-                    }}
-                    onModel={(picked) => {
-                      setModel(picked);
-                      setEffort(undefined);
-                      setModelAgent(agent);
-                    }}
-                    onEffort={(picked) => {
-                      setModel(pickedModel);
-                      setEffort(picked);
-                      setModelAgent(agent);
-                    }}
-                  />
+                  {!clone && (
+                    <AgentOptions
+                      agent={agentName}
+                      models={models.listed}
+                      model={model}
+                      efforts={efforts}
+                      effort={effort}
+                      primaryAgent={{ offered: primaryAgents.offered, current: primaryAgent, onPick: (id) => setPickedPrimaryAgent({ agent, id }), onDefault: () => setPickedPrimaryAgent(undefined) }}
+                      onOpen={() => {
+                        models.refresh();
+                        primaryAgents.refresh();
+                      }}
+                      onModel={(picked) => {
+                        setModel(picked);
+                        setEffort(undefined);
+                        setModelAgent(agent);
+                      }}
+                      onEffort={(picked) => {
+                        setModel(pickedModel);
+                        setEffort(picked);
+                        setModelAgent(agent);
+                      }}
+                    />
+                  )}
                   <Select<ApprovalMode>
                     variant="compact"
                     label="Approvals"

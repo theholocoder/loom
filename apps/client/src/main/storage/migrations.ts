@@ -581,4 +581,7 @@ export const migrations: Migration[] = [
       .addColumn('version', 'text', (c) => c.notNull())
       .execute();
   },
+  async (db) => {
+    await db.schema.alterTable('machine_links').addColumn('awaited', 'integer', (c) => c.notNull().defaultTo(0)).execute();
+  },
 ];

@@ -2,7 +2,7 @@ import type { MachineNumber } from '../../shared/machine-ids';
 import { UserError } from '../../shared/errors';
 import type { LoomDatabase } from '../storage/database';
 import type { MachineLinksTable } from '../storage/schema';
-import { sql, type Selectable } from 'kysely';
+import { sql, type Selectable, type Updateable } from 'kysely';
 import type { PublicKey } from './identity';
 import type { Hello } from './link-messages';
 
@@ -23,6 +23,7 @@ export interface MachineLink {
   address: string | null;
   reachesThis: boolean;
   version: string;
+  awaited: boolean;
 }
 
 const NUMBERS_PER_RESTORE = 1_000;
@@ -105,8 +106,8 @@ export class LinkStore {
     return this.all().find(({ publicKey, reachesThis }) => reachesThis && publicKey === key);
   }
 
-  async link(key: PublicKey, { name, app }: Hello, change: { address?: string; reachesThis?: true }): Promise<MachineLink> {
-    const given = { name, version: app, ...(change.address !== undefined && { address: change.address }), ...(change.reachesThis && { reaches_this: 1 }) };
+  async link(key: PublicKey, { name, app }: Hello, change: { address?: string; reachesThis?: true; awaited?: true }): Promise<MachineLink> {
+    const given = { name, version: app, ...(change.address !== undefined && { address: change.address }), ...(change.reachesThis && { reaches_this: 1 }), ...(change.awaited && { awaited: 1 }) };
     if (!this.all().some(({ publicKey }) => publicKey === key)) await this.db.deleteFrom('machine_links').where('public_key', '=', key).execute();
     return this.keep(
       await this.db
@@ -118,7 +119,7 @@ export class LinkStore {
     );
   }
 
-  async change(number: MachineNumber, change: Partial<Pick<MachineLinksTable, 'name' | 'given_name' | 'address' | 'version'>>): Promise<MachineLink> {
+  async change(number: MachineNumber, change: Pick<Updateable<MachineLinksTable>, 'name' | 'given_name' | 'address' | 'version' | 'awaited'>): Promise<MachineLink> {
     this.get(number);
     return this.keep(await this.db.updateTable('machine_links').set(change).where('number', '=', number).returningAll().executeTakeFirstOrThrow());
   }
@@ -143,6 +144,7 @@ function linkOf(row: Selectable<MachineLinksTable>): MachineLink {
     theirName: row.name,
     address: row.address,
     reachesThis: row.reaches_this === 1,
+    awaited: row.awaited === 1,
     version: row.version,
   };
 }

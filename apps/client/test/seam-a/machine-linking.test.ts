@@ -5,6 +5,7 @@ import { connect as tlsConnect, type ConnectionOptions } from 'node:tls';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type * as PrivateAddresses from '../../src/main/machines/private-addresses';
 import { loadIdentity } from '../../src/main/machines/identity';
+import { LINK_FEATURES } from '../../src/main/machines/link-messages';
 import { LinkStore } from '../../src/main/machines/link-store';
 import { linkProof, newLinkCode, newNonce, readLinkCode } from '../../src/main/machines/link-code';
 import { Wire } from '../../src/main/machines/wire';
@@ -77,7 +78,7 @@ describe('linking two machines', () => {
     const [laptop, workstation] = [await startMachine(clock, { name: 'laptop', appVersion: '1.2.0' }), await startMachine(clock, { appVersion: '1.1.0' })];
     await linkTwo(laptop, workstation);
 
-    expect(laptop.linked()).toEqual([{ number: 1, name: 'workstation', address: workstation.address(), link: { state: 'connected' }, version: '1.1.0', reachesThis: false }]);
+    expect(laptop.linked()).toEqual([{ number: 1, name: 'workstation', address: workstation.address(), link: { state: 'connected' }, version: '1.1.0', features: LINK_FEATURES, reachesThis: false }]);
     expect(workstation.linked()).toEqual([{ number: 1, name: 'laptop', address: null, link: null, version: '1.2.0', reachesThis: true }]);
     expect(reachedLoom(workstation, 1)).toBeUndefined();
     expect(laptop.access().on).toBe(false);
@@ -142,8 +143,16 @@ describe('linking two machines', () => {
     await expect(laptop.machines.commands['machines.link']({ address: workstation.address(), code, reachesThis: false })).rejects.toThrow('the disk is full');
     keep.mockRestore();
     expect(workstation.linked()).toMatchObject([{ name: 'laptop', notSeenYet: true }]);
-    await linkTwo(laptop, workstation);
-    expect(workstation.linked()[0]).not.toHaveProperty('notSeenYet');
+
+    await workstation.stop();
+    const restarted = await startMachine(clock, { userDataDir: workstation.userDataDir });
+    expect(restarted.linked()).toMatchObject([{ name: 'laptop', notSeenYet: true }]);
+    await linkTwo(laptop, restarted);
+    await restarted.until(({ linked }) => linked[0]!.notSeenYet === undefined);
+
+    await restarted.stop();
+    const again = await startMachine(clock, { userDataDir: workstation.userDataDir });
+    expect(again.linked()[0]).not.toHaveProperty('notSeenYet');
   });
 
   it('refuses a wrong code, and leaves access to this machine as it was', async () => {

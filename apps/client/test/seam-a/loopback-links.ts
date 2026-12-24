@@ -2,12 +2,14 @@ import { createServer, connect, type AddressInfo, type Server, type Socket } fro
 import { afterEach } from 'vitest';
 import type { CommandName, LoomApi, TopicName } from '../../src/shared/api';
 import { UserError } from '../../src/shared/errors';
-import type { LinkedMachine, LinkState, Machines as MachinesValue } from '../../src/shared/machines';
+import type { CannotUpdate, LinkedMachine, LinkState, Machines as MachinesValue } from '../../src/shared/machines';
 import { dial, type LinkedWire } from '../../src/main/machines/dial';
 import { loadIdentity, type Identity } from '../../src/main/machines/identity';
 import type { OwnerMessage } from '../../src/main/machines/link-messages';
 import type { LinkedLoom } from '../../src/main/machines/linked-looms';
 import { Machines, type LinkingOptions } from '../../src/main/machines/machines';
+import { OwnUpdate } from '../../src/main/own-update';
+import { Updates, type Updater } from '../../src/main/updates';
 import { openDatabase, type LoomDatabase } from '../../src/main/storage/database';
 import { Topic } from '../../src/main/topic';
 import { ManualClock, tempDir } from './harness';
@@ -45,6 +47,7 @@ export class StandInLoom {
 }
 
 export interface TestMachine {
+  update: OwnUpdate;
   db: LoomDatabase;
   machines: Machines;
   links: Topic<readonly LinkedLoom[]>;
@@ -61,17 +64,23 @@ export interface TestMachineOptions extends LinkingOptions {
   name?: string;
   userDataDir?: string;
   appVersion?: string;
+  updater?: Updater;
+  cannotUpdate?: CannotUpdate;
 }
 
-export async function startMachine(clock: ManualClock, { name = 'workstation', userDataDir = tempDir('loom-machine-'), appVersion = '1.0.0', ...linking }: TestMachineOptions = {}): Promise<TestMachine> {
+export async function startMachine(clock: ManualClock, { name = 'workstation', userDataDir = tempDir('loom-machine-'), appVersion = '1.0.0', updater, cannotUpdate = 'package', ...linking }: TestMachineOptions = {}): Promise<TestMachine> {
   const db = await openDatabase(userDataDir);
   const links = new Topic<readonly LinkedLoom[]>([]);
-  const machines = await Machines.load({ port: 0, ...linking, db, links, userDataDir, appVersion, clock });
+  const updates = new Updates(updater, clock);
+  updates.start();
+  const update = new OwnUpdate(updates, cannotUpdate);
+  const machines = await Machines.load({ port: 0, ...linking, db, links, userDataDir, appVersion, clock, update });
   const loom = new StandInLoom();
   let stopped = false;
   const stop = async () => {
     if (stopped) return;
     stopped = true;
+    updates.stop();
     await machines.stop();
     await db.destroy();
   };
@@ -80,6 +89,7 @@ export async function startMachine(clock: ManualClock, { name = 'workstation', u
   await machines.commands['machines.renameThis']({ name });
   return {
     db,
+    update,
     machines,
     links,
     loom,

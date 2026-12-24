@@ -66,12 +66,13 @@ import { Dashboard } from './Dashboard';
 import { couldNotStart, OpenScheduleContext, Schedules } from './Schedules';
 import { Projects, useProjectAdder } from './Projects';
 import { DraftsProvider } from './drafts';
-import { NewSession, SessionView, useForkDraft, useNewSessionDraft, useSetupDraftsCleanup, type NewSessionChoices, type NewSessionRestore, type NewSessionWorkingCopy, type SessionCommand } from './Sessions';
+import { NewSession, SessionView, useCloneDrafts, useForkDraft, useNewSessionDraft, useSetupDraftsCleanup, type NewSessionChoices, type NewSessionRestore, type NewSessionWorkingCopy, type SessionCommand } from './Sessions';
 import type { MessageFork } from './Fork';
 import { RailSessions } from './RailSessions';
 import { useReplaceDraft } from './ReplaceDraft';
 import { awaitsAnswer, canMarkUnread, NewSessionContext } from './SessionMenu';
 import { openable } from './SessionDetails';
+import { CloneView, useClones, useStartedClones } from './Clones';
 import { ContextMenuHost } from './ContextMenu';
 import { GIT_PAGE_ID, MACHINES_PAGE_ID, Settings } from './Settings';
 import { useLeftoverNotice } from './LeftoverWorktrees';
@@ -94,7 +95,7 @@ import { ResizeEdge } from './ResizeEdge';
 import { useInbox, useInboxFold, useWindowSize, WindowLayoutProvider } from './WindowLayout';
 import { toggledInbox, windowLayout } from '../shared/window';
 
-type View = 'session' | 'new-session';
+type View = 'session' | 'new-session' | 'clone';
 
 export function App({ systemLocale }: { systemLocale?: string } = {}) {
   const database = useTopic('database');
@@ -238,6 +239,30 @@ function Workspace() {
     setView('new-session');
     setPage(undefined);
   };
+  const [cloneId, setCloneId] = useState<string>();
+  const shownClone = useClones().find(({ id }) => id === cloneId);
+  const cloneDrafts = useCloneDrafts();
+  const openClone = (id: string) => {
+    setCloneId(id);
+    setView('clone');
+    setPage(undefined);
+  };
+  useStartedClones(view === 'clone' ? cloneId : undefined, (clone, shown) => {
+    const { sessionId } = clone;
+    cloneDrafts.started(clone);
+    const show = () => {
+      const session = sessionsNow.current.find(({ id }) => id === sessionId);
+      replaceSelected(session);
+      if (!session) setAwaitedId(sessionId);
+      setView('session');
+    };
+    const open = () => {
+      show();
+      setPage(undefined);
+    };
+    if (shown) show();
+    if (!shown || page) toast.show({ message: 'The clone is done, and its Session started.', action: { label: 'Open', run: open }, background: true });
+  });
   const draft = useNewSessionDraft();
   const replacing = useReplaceDraft();
   const draftFork = useForkDraft();
@@ -270,7 +295,7 @@ function Workspace() {
     } else openNewSession({ projectId: currentProject });
   };
   const leaveNewSession = () => {
-    setView(newSession.from.view);
+    setView(newSession.from.view === 'clone' && !shownClone ? 'session' : newSession.from.view);
     setPage((open) => open ?? newSession.from.page);
   };
   const putDraftBack = (parts: ReadonlyMap<string, unknown>, inForm: boolean) => {
@@ -515,6 +540,8 @@ function Workspace() {
               newSessionShown={view === 'new-session' && !page}
               onOpenNewSessionDraft={() => openNewSession({ projectId: currentProject })}
               onDiscardNewSessionDraft={discardNewSessionDraft}
+              shownCloneId={view === 'clone' && !page ? cloneId : undefined}
+              onOpenClone={openClone}
               command={layout.inboxOpen ? sidebarCommand : undefined}
               onCommandDone={() => setSidebarCommand(undefined)}
             />
@@ -531,9 +558,22 @@ function Workspace() {
             initialWorkingCopy={newSession.workingCopy}
             restore={newSession.restore}
             onStarted={select}
+            onCloning={openClone}
             revisits={newSession.revisits}
             onLeave={leaveNewSession}
             onDiscard={discardNewSessionDraft}
+          />
+        ) : view === 'clone' && shownClone ? (
+          <CloneView
+            key={shownClone.id}
+            clone={shownClone}
+            project={projects.find(({ id }) => id === shownClone.projectId)}
+            askBackToForm={(go) => (draft.held() ? replacing.ask('Going back to this prompt', go) : go())}
+            onBackToForm={() => openNewSession({ ...cloneDrafts.takeBack(shownClone), onItsMachine: true })}
+            onLeave={() => {
+              cloneDrafts.discard(shownClone);
+              setView('session');
+            }}
           />
         ) : selected ? (
           <SessionView

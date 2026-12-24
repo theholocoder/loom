@@ -1,3 +1,5 @@
+import { OwnUpdate } from '../../src/main/own-update';
+import { Updates } from '../../src/main/updates';
 import { copyFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -170,7 +172,7 @@ describe('a linked machine on a slow connection', () => {
       trust: (listener: typeof receive) => (receive = listener),
       close: () => {},
     };
-    new ServedLoom(loom.api, new ManualClock(), tempDir('loom-uploads-')).serve(wire as unknown as OwnerWire);
+    new ServedLoom(loom.api, new ManualClock(), tempDir('loom-uploads-'), new OwnUpdate(new Updates(undefined, new ManualClock()), 'package'), () => true).serve(wire as unknown as OwnerWire);
     receive({ type: 'subscribe', id: 1, topic: 'sessions' });
     receive({ type: 'subscribe', id: 2, topic: 'terminalOutput', params: { id: 7 } });
     receive({ type: 'subscribe', id: 3, topic: 'transcript', params: { sessionId: 7 } });

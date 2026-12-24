@@ -1,4 +1,5 @@
 import type { ArchiveResult, Checkout, ConversationMatch, DeleteResult, EnvironmentStatus, ForgeItemRef, NewAttachment, Project, RemovedProject, RemoveProjectResult, Session, SubscriptionLimits, TerminalInfo, TranscriptItem, UnsavedSession } from '../../shared/api';
+import type { ProjectClone } from '../../shared/clones';
 import { UserError } from '../../shared/errors';
 import { idOnMachine, isOwnId, machineOf, machineOfName, nameOnMachine, ownIdOf, ownNameOf, type MachineNumber } from '../../shared/machine-ids';
 import { PANEL_AREAS, terminalOf, terminalPanel, type PanelAreaState, type PanelId, type PanelStackState, type SessionPanels } from '../../shared/panels';
@@ -62,6 +63,8 @@ export const session: Translate<Session> = (value, ids) => ({
 const checkout: Translate<Checkout> = (value, ids) => ({ ...value, environmentId: ids.name(value.environmentId) });
 
 export const project: Translate<Project> = (value, ids) => ({ ...value, id: ids.id(value.id), checkout: checkout(value.checkout, ids) });
+
+export const projectClone: Translate<ProjectClone> = (value, ids) => (value.state === 'done' ? { ...value, projectId: ids.id(value.projectId) } : value);
 
 export const removedProject: Translate<RemovedProject> = withId;
 

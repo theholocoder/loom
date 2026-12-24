@@ -1,7 +1,7 @@
-import { CircleCheckBig, CircleX, Link, LoaderCircle, TriangleAlert, Unlink } from 'lucide-react';
+import { CircleArrowUp, CircleCheckBig, CircleX, Link, LoaderCircle, TriangleAlert, Unlink } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { DEFAULT_LINK_PORT, isPort, PORT_RULE } from '../shared/machine-address';
-import type { CodeEnd, LinkedMachine, LinkState, MachineAccess } from '../shared/machines';
+import type { CannotUpdate, CodeEnd, LinkedMachine, LinkState, MachineAccess } from '../shared/machines';
 import { ErrorAlert, useAction } from './action';
 import { useApi, useTopic } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -14,6 +14,12 @@ const CODE_ENDED: Record<CodeEnd, string> = {
   used: 'The code was used.',
   expired: 'The code expired.',
   tries: 'Too many wrong codes were tried.',
+};
+
+const CANNOT_UPDATE: Record<CannotUpdate, string> = {
+  development: 'A development build. Update it there.',
+  package: "Installed without Loom's updates. Update it there.",
+  macos: 'Loom has no updates on macOS. Update it there.',
 };
 
 function useAccess(): MachineAccess | undefined {
@@ -147,6 +153,8 @@ export function LinkMachine() {
 export function LinkedMachines() {
   const machines = useTopic('machines');
   const [removing, setRemoving] = useState<LinkedMachine>();
+  const [updating, setUpdating] = useState<number>();
+  const toUpdate = machines?.linked.find(({ number, update }) => number === updating && update);
   return (
     <>
       {machines?.linked.length ? (
@@ -163,7 +171,7 @@ export function LinkedMachines() {
             </thead>
             <tbody>
               {machines.linked.map((machine) => (
-                <MachineRow key={machine.number} machine={machine} accessOn={machines.access.on} onRemove={() => setRemoving(machine)} />
+                <MachineRow key={machine.number} machine={machine} accessOn={machines.access.on} onRemove={() => setRemoving(machine)} onUpdate={() => setUpdating(machine.number)} />
               ))}
             </tbody>
           </table>
@@ -172,11 +180,13 @@ export function LinkedMachines() {
         <p className="muted">None yet.</p>
       )}
       {removing && <RemoveMachine machine={removing} onClose={() => setRemoving(undefined)} />}
+      {toUpdate && <UpdateMachine machine={toUpdate} onClose={() => setUpdating(undefined)} />}
     </>
   );
 }
 
-function MachineRow({ machine: { number, name, address, link, version, reachesThis, lacksSome, notSeenYet }, accessOn, onRemove }: { machine: LinkedMachine; accessOn: boolean; onRemove: () => void }) {
+function MachineRow({ machine, accessOn, onRemove, onUpdate }: { machine: LinkedMachine; accessOn: boolean; onRemove: () => void; onUpdate: () => void }) {
+  const { number, name, address, link, version, reachesThis, lacksSome, notSeenYet } = machine;
   return (
     <tr>
       <td>
@@ -195,7 +205,10 @@ function MachineRow({ machine: { number, name, address, link, version, reachesTh
         {link ? <MachineState link={link} name={name} /> : <span className="muted">This machine can't use it</span>}
         {lacksSome && link?.state === 'connected' && <div className="muted">Update Loom there to use all of it from here.</div>}
       </td>
-      <td>{version ? <span className="tech">{version}</span> : <span className="muted">—</span>}</td>
+      <td>
+        {version ? <span className="tech">{version}</span> : <span className="muted">—</span>}
+        <MachineUpdateState machine={machine} onAsk={onUpdate} />
+      </td>
       <td>
         <button type="button" aria-label={`Remove ${name}`} onClick={onRemove}>
           <Unlink className="sm" />
@@ -204,6 +217,58 @@ function MachineRow({ machine: { number, name, address, link, version, reachesTh
       </td>
     </tr>
   );
+}
+
+function MachineUpdateState({ machine: { number, name, link, update }, onAsk }: { machine: LinkedMachine; onAsk: () => void }) {
+  const api = useApi();
+  const { busy, error, run } = useAction();
+  const tooOld = link?.state === 'incompatible' && link.update === 'other';
+  if (!update || (link?.state === 'incompatible' && !tooOld)) return null;
+  if (update.state === 'off') return <div className="muted">{CANNOT_UPDATE[update.cannot]}</div>;
+  if (update.state === 'checking') return <div className="muted">Looking for an update…</div>;
+  if (update.state === 'restarting') return <div className="muted">Restarting to update…</div>;
+  return (
+    <>
+      {update.state === 'ready' && <div className="muted">{`Loom ${update.version} is ready to install.`}</div>}
+      {(update.state === 'ready' || tooOld) && (
+        <button type="button" aria-label={`Update ${name}`} disabled={busy} onClick={() => (update.working > 0 ? onAsk() : void run(() => api.invoke('machines.update', { number, working: 0 })))}>
+          <CircleArrowUp className="sm" />
+          Update
+        </button>
+      )}
+      <ErrorAlert error={error ?? update.problem} />
+    </>
+  );
+}
+
+function UpdateMachine({ machine: { number, name, update }, onClose }: { machine: LinkedMachine; onClose: () => void }) {
+  const api = useApi();
+  const { busy, error, run } = useAction();
+  const working = update?.working ?? 0;
+  const agree = () =>
+    run(async () => {
+      await api.invoke('machines.update', { number, working });
+      onClose();
+    });
+  return (
+    <ConfirmDialog
+      id="update-machine"
+      icon={<CircleArrowUp className="sm" />}
+      title={`Update Loom on ${name}?`}
+      text={`${workingThere(working)} Loom restarts there to update, which stops the Sessions that work.`}
+      error={error}
+      onCancel={onClose}
+    >
+      <button type="button" className="danger" disabled={busy} onClick={() => void agree()}>
+        {working === 0 ? 'Update' : 'Stop and update'}
+      </button>
+    </ConfirmDialog>
+  );
+}
+
+function workingThere(count: number): string {
+  if (count === 0) return 'No Session is working there now.';
+  return count === 1 ? '1 Session is working there.' : `${count} Sessions are working there.`;
 }
 
 function MachineState({ link, name }: { link: LinkState; name: string }) {

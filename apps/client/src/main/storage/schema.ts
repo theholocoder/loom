@@ -293,6 +293,7 @@ export interface MachineLinksTable {
   address: string | null;
   reaches_this: number;
   version: string;
+  awaited: Generated<number>;
 }
 
 export interface Schema {

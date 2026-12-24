@@ -2,6 +2,7 @@ import type { MachineNumber } from './machine-ids';
 import type { LinkMachineParams, MachineInView, Machines } from './machines';
 import type { Appearance } from './appearance';
 import type { AlertAnswer, BrowserPage, Control, PageSize, PickedElement, Point, PointedElement, Rect } from './browser';
+import type { CloneElsewhere, CloneElsewhereParams, CloneFolder, ClonedProject, IgnoredFileChunk, IgnoredFiles, ProjectClone } from './clones';
 import type { DateSettings } from './dates';
 import type { LayoutSettings, PanelArea, PanelDimension, PanelKind, PanelStack, SessionPanels } from './panels';
 import type { ProjectColor } from './projects';
@@ -986,6 +987,7 @@ export interface FileDiff {
 
 export interface Settings extends Appearance, DateSettings {
   worktreeRoot: string;
+  projectsRoot: string;
   editorCommand: string;
   terminalCommand: string;
   diffCollapsedPatterns: string[];
@@ -1455,6 +1457,14 @@ export interface Commands {
   'projects.list': { params: void; result: Project[] };
   'projects.link': { params: { path: string; environmentId?: string; restore?: number }; result: Project };
   'projects.restorable': { params: { path: string; environmentId?: string }; result: RestorableProject | null };
+  'projects.cloneSource': { params: { id: number }; result: { url: string } };
+  'projects.ignoredFiles': { params: { id: number; folder?: string }; result: IgnoredFiles };
+  'projects.readIgnoredFile': { params: { id: number; path: string; offset: number }; result: IgnoredFileChunk };
+  'projects.cloneFolder': { params: { environmentId: string; url: string; path?: string }; result: CloneFolder };
+  'projects.clone': { params: { id: string; environmentId: string; url: string; path: string; project: ClonedProject; awaitsFiles: boolean }; result: void };
+  'projects.writeClonedFile': { params: { id: string; path: string; offset: number; data: Uint8Array; executable?: boolean }; result: { written: boolean } };
+  'projects.finishClone': { params: { id: string }; result: void };
+  'projects.cancelClone': { params: { id: string }; result: void };
   'projects.remove': { params: { id: number; discard?: boolean }; result: RemoveProjectResult };
   'projects.setBranchPrefix': { params: { id: number; branchPrefix: string }; result: Project };
   'projects.edit': { params: ProjectEdit; result: Project };
@@ -1610,6 +1620,10 @@ export interface Commands {
   'machines.link': { params: LinkMachineParams; result: void };
   'machines.rename': { params: { number: MachineNumber; name: string }; result: string };
   'machines.setAddress': { params: { number: MachineNumber; address: string }; result: string };
+  'machines.update': { params: { number: MachineNumber; working: number }; result: void };
+  'clones.start': { params: CloneElsewhereParams; result: { id: string } };
+  'clones.retry': { params: { id: string }; result: void };
+  'clones.dismiss': { params: { id: string }; result: void };
   'machines.remove': { params: { number: MachineNumber }; result: void };
   'worktrees.removeLeftover': { params: { projectId: number; path: string; discard?: boolean }; result: RemoveLeftoverResult };
 }
@@ -1644,6 +1658,8 @@ export interface Topics {
   agentRecovered: AgentRecovery | null;
   machines: Machines;
   machinesInView: MachineInView[];
+  projectClone: ProjectClone;
+  clones: CloneElsewhere[];
 }
 
 export interface AgentRun {
@@ -1678,6 +1694,7 @@ export interface TopicParams {
   terminalOutput: { id: number };
   browserPage: { sessionId: number };
   servers: { sessionId: number };
+  projectClone: { id: string };
   subagents: { sessionId: number };
   agentCommands: { sessionId: number };
   subagentTranscript: { sessionId: number; subagentId: string };

@@ -340,11 +340,18 @@ button.compaction-pill:hover { background: var(--hover); color: var(--text); }
 .setup-key { color: var(--muted); font-size: 12.5px; }
 .setup-value { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .setup-note { grid-column: 2; font-size: 12.5px; }
+.setup-note > button { margin-left: 8px; }
 .setup .pick, .schedule-form .pick { border: 1px solid var(--line); background: var(--panel2); color: var(--text); max-width: 100%; }
 .setup .pick b, .schedule-form .pick b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .setup button.pick:not(:disabled):hover, .schedule-form button.pick:not(:disabled):hover { border-color: var(--muted); background: var(--hover); }
 .setup label.pick:focus-within, .schedule-form label.pick:focus-within { border-color: var(--accent); }
 .setup-chat:empty { padding: 0; }
+.setup-key.top { align-self: start; }
+.clone-folder { flex: 1; }
+.clone-folder input { flex: 1; min-width: 0; }
+.clone-files { display: grid; gap: 6px; min-width: 0; font-size: 12.5px; }
+.clone-files ul { display: grid; gap: 2px; max-height: 132px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.clone-files label { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .new-session-foot { display: flex; flex-direction: column; min-height: 0; padding: 8px var(--chat-pad) 18px; }
 .new-session-card { container-type: inline-size; display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: 0 2px 12px var(--shadow); }
 .new-session-card:has(.composer:focus-within) { border-color: var(--accent); }
@@ -397,7 +404,7 @@ button.compaction-pill:hover { background: var(--hover); color: var(--text); }
 button.pick.full-access, button.pick.full-access b { color: var(--wait); }
 .full-access-mark { display: inline-flex; flex: none; align-items: center; gap: 5px; color: var(--wait); font-size: 12.5px; white-space: nowrap; }
 .ctoolbar .full-access-mark { padding: 3px 8px; }
-.pick input.branch { border: 0; background: transparent; color: var(--text); outline: none; width: 22ch; padding: 0; }
+.pick input.branch, .clone-folder input { border: 0; background: transparent; color: var(--text); outline: none; width: 22ch; padding: 0; }
 .sep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .seg span { padding: 2px 9px; font-size: 12px; cursor: pointer; color: var(--muted); display: inline-flex; gap: 4px; align-items: center; }

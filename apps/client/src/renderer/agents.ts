@@ -30,8 +30,8 @@ export function useAgentOptions(environmentId: string | undefined, picked: strin
   return [...(picked === undefined ? [{ value: FIRST_READY, label: 'The first agent found ready' }] : []), ...names.map((name) => ({ value: name, label: off.includes(name) ? `${name} (off)` : name }))];
 }
 
-export function readyAgentsOf(environments: readonly EnvironmentStatus[] | undefined, project: Project | undefined, agentsOff: readonly string[]): string[] {
-  const agents = environments?.find((e) => e.id === project?.checkout.environmentId)?.agents ?? [];
+export function readyAgentsOf(environments: readonly EnvironmentStatus[] | undefined, environmentId: string | undefined, agentsOff: readonly string[]): string[] {
+  const agents = environments?.find((e) => e.id === environmentId)?.agents ?? [];
   return agents.filter((a) => a.state === 'ready' && !agentsOff.includes(a.name)).map((a) => a.name);
 }
 

@@ -33,9 +33,8 @@ export function useUsableMachines(): UsableMachine[] {
   return useMemo(() => machines?.linked.filter((machine): machine is UsableMachine => machine.link !== null) ?? [], [machines]);
 }
 
-export function useMachineHas(number: MachineNumber, feature: string): boolean {
-  const machine = useUsableMachines().find((linked) => linked.number === number);
-  return number === THIS_MACHINE || !!machine?.features?.includes(feature);
+export function machineHas(linked: readonly UsableMachine[], number: MachineNumber, feature: string): boolean {
+  return number === THIS_MACHINE || !!linked.find((machine) => machine.number === number)?.features?.includes(feature);
 }
 
 export function useMachinesToUpdate(): { number: MachineNumber; text: string }[] {

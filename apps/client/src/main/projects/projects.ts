@@ -2,6 +2,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { DEFAULT_BRANCH_PREFIX, WORKING_COPY_CHOICES, type AvatarImage, type Checkout, type ForgeStatus, type Issue, type ModelPick, type Project, type ProjectEdit, type RemovedProject, type RestorableProject, type WorkingCopyChoice } from '../../shared/api';
 import { branchPrefixError, branchPrefixOf, defaultBranchError, defaultBranchOf } from '../../shared/branches';
+import type { ClonedProject } from '../../shared/clones';
 import { checkDelegationInstructions } from '../../shared/nested-sessions';
 import { checkWorktreeScript } from '../../shared/worktree-script';
 import { AVATAR_IMAGE_MAX_BYTES, AVATAR_IMAGE_TYPES, avatarError, byProjectName, isProjectColor, nextProjectColor, projectColorOf, projectNameError } from '../../shared/projects';
@@ -123,7 +124,7 @@ export class Projects {
     return [...this.removed.values()].sort(byProjectName);
   }
 
-  async link({ path, environmentId = NATIVE_ENVIRONMENT_ID, restore }: { path: string; environmentId?: string; restore?: number }): Promise<Project> {
+  async link({ path, environmentId = NATIVE_ENVIRONMENT_ID, restore }: { path: string; environmentId?: string; restore?: number }, given?: ClonedProject): Promise<Project> {
     const environment = this.environment(environmentId);
     const checkout = await checkoutAt(environment, environmentId, pathInEnvironment(environmentId, path));
     const topLevel = checkout.path;
@@ -147,7 +148,7 @@ export class Projects {
         );
         project = await trx
           .insertInto('projects')
-          .values({ name, color, default_agent: this.options.defaultAgent() ?? null, branch_prefix: DEFAULT_BRANCH_PREFIX, created_at: this.options.clock.now() })
+          .values({ name: given?.name.trim() ?? name, color: given?.color ?? color, default_agent: this.options.defaultAgent() ?? null, branch_prefix: given ? branchPrefixOf(given.branchPrefix) : DEFAULT_BRANCH_PREFIX, created_at: this.options.clock.now() })
           .returning(PROJECT_COLUMNS)
           .executeTakeFirstOrThrow();
       } else {

@@ -14,6 +14,7 @@ import { groupIdOf, type ShownProject } from './shown-projects';
 import { ProjectGroup } from './ProjectGroup';
 import { branchLeftOut, DraftMark, SessionCardContent, sessionCardClass, showsReason } from './SessionCardContent';
 import { NewSessionDraftEntry, settingUp, useDraftedSessionIds, type NewSessionDraft } from './Sessions';
+import { CloneList } from './Clones';
 import { NestedSessionsIcon } from './NestedSessions';
 import { SessionDots } from './NestedSessionsPanel';
 import { isBlocked, reasonText } from './SessionReason';
@@ -37,11 +38,13 @@ export interface InboxProps {
   newSessionShown: boolean;
   onOpenNewSessionDraft: () => void;
   onDiscardNewSessionDraft: () => void;
+  shownCloneId: string | undefined;
+  onOpenClone: (id: string) => void;
   command: SidebarCommand | undefined;
   onCommandDone: () => void;
 }
 
-export function InboxList({ sessions: current, projectsWithRemoved, groupByProject, selectedId, onSelect, newSessionShown, onOpenNewSessionDraft, onDiscardNewSessionDraft, command, onCommandDone }: InboxProps) {
+export function InboxList({ sessions: current, projectsWithRemoved, groupByProject, selectedId, onSelect, newSessionShown, onOpenNewSessionDraft, onDiscardNewSessionDraft, shownCloneId, onOpenClone, command, onCommandDone }: InboxProps) {
   const keys = useSidebarKeys();
   const now = useNow();
   const drafted = useDraftedSessionIds();
@@ -105,6 +108,7 @@ export function InboxList({ sessions: current, projectsWithRemoved, groupByProje
     <div ref={keys} className="side-lists">
       {commandDialog}
       <div className="side-list">
+        <CloneList projects={projectsWithRemoved} shownId={shownCloneId} onOpen={onOpenClone} />
         <NewSessionDraftEntry
           render={(draft) => (
             <div role="list" aria-label="Drafts" {...sidebarList('Drafts')}>

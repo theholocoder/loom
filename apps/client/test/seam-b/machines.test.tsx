@@ -123,6 +123,55 @@ describe("Settings' Machines page", () => {
     expect(row('strict').getByText(/no longer accepts this machine/)).toBeTruthy();
   });
 
+  it('updates a machine that has an update ready, or is too old', async () => {
+    const main = openMachines(off, [
+      { ...workstation, update: { state: 'ready', version: '0.28.0', working: 0 } },
+      { ...workstation, number: 2, name: 'old', link: { state: 'incompatible', update: 'other' }, update: { state: 'none', working: 0 } },
+      { ...workstation, number: 3, name: 'current', update: { state: 'none', working: 0 } },
+      { ...workstation, number: 4, name: 'new', link: { state: 'incompatible', update: 'this' }, update: { state: 'none', working: 0 } },
+    ], { 'machines.update': () => {} });
+    expect(row('workstation').getByText('Loom 0.28.0 is ready to install.')).toBeTruthy();
+    expect(row('current').queryByRole('button', { name: /^Update/ })).toBeNull();
+    expect(row('new').queryByRole('button', { name: /^Update/ })).toBeNull();
+    fireEvent.click(row('workstation').getByRole('button', { name: 'Update workstation' }));
+    await waitFor(() => expect(main.calls('machines.update')).toEqual([{ number: 1, working: 0 }]));
+    fireEvent.click(row('old').getByRole('button', { name: 'Update old' }));
+    await waitFor(() => expect(main.calls('machines.update')).toEqual([{ number: 1, working: 0 }, { number: 2, working: 0 }]));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('asks before an update stops Sessions that are working there', async () => {
+    const ready = (working: number): LinkedMachine => ({ ...workstation, update: { state: 'ready', version: '0.28.0', working } });
+    const main = openMachines(off, [ready(1)], { 'machines.update': () => {} });
+    fireEvent.click(screen.getByRole('button', { name: 'Update workstation' }));
+    const dialog = within(screen.getByRole('alertdialog', { name: 'Update Loom on workstation?' }));
+    expect(dialog.getByText(/^1 Session is working there\. /)).toBeTruthy();
+    main.publish('machines', { access: off, linked: [ready(2)] });
+    await dialog.findByText(/^2 Sessions are working there\. /);
+    expect(main.calls('machines.update')).toEqual([]);
+    fireEvent.click(dialog.getByRole('button', { name: 'Stop and update' }));
+    await waitFor(() => expect(main.calls('machines.update')).toEqual([{ number: 1, working: 2 }]));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
+
+  it('says how an update goes, why it failed, and why a machine can not have one', async () => {
+    openMachines(off, [
+      { ...workstation, name: 'looking', update: { state: 'checking', working: 0 } },
+      { ...workstation, number: 2, name: 'going', update: { state: 'restarting', working: 0 } },
+      { ...workstation, number: 3, name: 'stuck', update: { state: 'none', working: 0, problem: 'There is no newer version of Loom to install there yet.' } },
+      { ...workstation, number: 4, name: 'packaged', link: { state: 'incompatible', update: 'other' }, update: { state: 'off', cannot: 'package', working: 0 } },
+      { ...workstation, number: 5, name: 'built', update: { state: 'off', cannot: 'development', working: 0 } },
+      { ...workstation, number: 6, name: 'mac', update: { state: 'off', cannot: 'macos', working: 0 } },
+    ]);
+    expect(row('looking').getByText('Looking for an update…')).toBeTruthy();
+    expect(row('going').getByText('Restarting to update…')).toBeTruthy();
+    expect(row('stuck').getByRole('alert').textContent).toContain('There is no newer version of Loom to install there yet.');
+    expect(row('packaged').getByText("Installed without Loom's updates. Update it there.")).toBeTruthy();
+    expect(row('built').getByText('A development build. Update it there.')).toBeTruthy();
+    expect(row('mac').getByText('Loom has no updates on macOS. Update it there.')).toBeTruthy();
+    for (const name of ['looking', 'going', 'stuck', 'packaged', 'built', 'mac']) expect(screen.queryByRole('button', { name: `Update ${name}` })).toBeNull();
+  });
+
   it('shows the name and the address as Loom kept them', async () => {
     openMachines(off, [workstation], { 'machines.rename': () => 'tower', 'machines.setAddress': () => '192.168.1.31' });
     const name = screen.getByRole('textbox', { name: 'Name of workstation' }) as HTMLInputElement;

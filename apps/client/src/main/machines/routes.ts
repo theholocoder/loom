@@ -14,6 +14,7 @@ import {
   orNull,
   panels,
   project,
+  projectClone,
   removeProjectResult,
   removedProject,
   session,
@@ -70,6 +71,7 @@ export const OWNED_TOPICS: { [T in OwnedTopic]: OwnedTopicRoute<T> } = {
   terminals: { ...ofSession, item: terminal },
   terminalOutput: { machine: ({ id }) => machineOf(id), params: withId, value: holdsNoId },
   servers: { ...ofSession, value: holdsNoId },
+  projectClone: { machine: ({ id }) => machineOfName(id), params: (value, ids) => ({ id: ids.name(value.id) }), value: projectClone },
 };
 
 function byId<P extends { id: number }, R>(result: Translate<R>, params: Translate<P> = withId): OwnerRoute<P, R> {
@@ -84,7 +86,11 @@ function byForgeItem<R>(): OwnerRoute<Commands['forge.issue']['params'], R> {
   return { to: 'owner', machine: ({ account }) => machineOfName(account.environmentId), params: forgeItem, result: holdsNoId };
 }
 
-const byEnvironmentId: OwnerRoute<{ id: string }, void> = { to: 'owner', machine: ({ id }) => machineOfName(id), params: (value, ids) => ({ ...value, id: ids.name(value.id) }), result: holdsNoId };
+const withName = <P extends { id: string }>(value: P, ids: MachineIds): P => ({ ...value, id: ids.name(value.id) });
+
+function byName<P extends { id: string }, R>(result: Translate<R>): OwnerRoute<P, R> {
+  return { to: 'owner', machine: ({ id }) => machineOfName(id), params: withName, result };
+}
 
 const withAttachments = <P extends { attachments?: Commands['sessions.send']['params']['attachments'] }>(value: P, ids: MachineIds): P => (value.attachments ? { ...value, attachments: each(attachmentPath)(value.attachments, ids) } : value);
 
@@ -98,11 +104,19 @@ const newSession: OwnerRoute<Commands['sessions.create']['params'], Commands['se
 export const COMMAND_ROUTES: { [C in SharedCommand]: CommandRoute<Commands[C]['params'], Commands[C]['result']> } = {
   'environments.list': { to: 'list', topic: 'environments' },
   'environments.detect': { to: 'this-machine' },
-  'environments.start': byEnvironmentId,
-  'environments.reload': byEnvironmentId,
+  'environments.start': byName(holdsNoId),
+  'environments.reload': byName(holdsNoId),
   'projects.list': { to: 'list', topic: 'projects' },
   'projects.link': byEnvironment((value, ids) => ({ ...optionalEnvironment(value, ids), ...(value.restore !== undefined && { restore: ids.id(value.restore) }) }), project),
   'projects.restorable': byEnvironment(optionalEnvironment, orNull(withId)),
+  'projects.cloneSource': byId(holdsNoId),
+  'projects.ignoredFiles': byId(holdsNoId),
+  'projects.readIgnoredFile': byId(holdsNoId),
+  'projects.cloneFolder': byEnvironment(optionalEnvironment, holdsNoId),
+  'projects.clone': byEnvironment((value, ids) => withName(optionalEnvironment(value, ids), ids), holdsNoId),
+  'projects.writeClonedFile': byName(holdsNoId),
+  'projects.finishClone': byName(holdsNoId),
+  'projects.cancelClone': byName(holdsNoId),
   'projects.remove': byId(removeProjectResult),
   'projects.setBranchPrefix': byId(project),
   'projects.edit': byId(project),

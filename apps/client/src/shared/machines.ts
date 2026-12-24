@@ -1,5 +1,8 @@
 import type { MachineNumber } from './machine-ids';
 
+export const CLONE_FEATURE = 'clone';
+export const UPDATE_FEATURE = 'update';
+
 export type OfflineReason = 'refused' | 'other-machine';
 
 export type LinkState =
@@ -8,6 +11,12 @@ export type LinkState =
   | { state: 'offline'; since?: number; reason?: OfflineReason }
   | { state: 'incompatible'; update: 'this' | 'other' };
 
+export type CannotUpdate = 'development' | 'package' | 'macos';
+
+export type UpdateState = { state: 'none' } | { state: 'checking' } | { state: 'ready'; version: string } | { state: 'restarting' } | { state: 'off'; cannot: CannotUpdate };
+
+export type MachineUpdate = UpdateState & { working: number; problem?: string };
+
 export interface LinkedMachine {
   number: MachineNumber;
   name: string;
@@ -15,6 +24,7 @@ export interface LinkedMachine {
   link: LinkState | null;
   version?: string;
   reachesThis: boolean;
+  update?: MachineUpdate;
   features?: string[];
   lacksSome?: true;
   notSeenYet?: true;
