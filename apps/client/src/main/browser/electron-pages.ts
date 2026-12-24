@@ -170,19 +170,23 @@ class ElectronPage implements Page {
   }
 
   async load(url: string): Promise<void> {
-    if (this.heldUp) await this.endRenderer();
-    this.debugger.attach().catch(() => undefined);
-    await this.contents.loadURL(url).catch(() => undefined);
+    await this.leave(() => {
+      this.debugger.attach().catch(() => undefined);
+      return this.contents.loadURL(url).catch(() => undefined);
+    });
   }
 
   reload(): void {
-    if (this.heldUp) void this.endRenderer().then(() => this.contents.reload());
-    else this.contents.reload();
+    void this.leave(() => this.contents.reload());
   }
 
-  // A script that opens alerts in a loop never lets the next page load, as an endless one.
-  private get heldUp(): boolean {
-    return this.debugger.stuck || this.alerts.open;
+  private async leave(go: () => Promise<void> | void): Promise<void> {
+    if (this.debugger.stuck) await this.endRenderer();
+    if (!this.alerts.open) return go();
+    let ended: Promise<void> | undefined;
+    const held = this.alerts.leave().then(() => (ended = this.endRenderer().then(go)));
+    await Promise.race([go(), held]);
+    await ended;
   }
 
   place(rect: Rect | undefined, visible: boolean): void {
@@ -322,6 +326,9 @@ class ElectronPage implements Page {
   }
 
   private endRenderer(): Promise<void> {
+    void this.alerts.leave();
+    // On Windows, Electron can crash when a page's process ends while its frames are captured.
+    this.contents.endFrameSubscription();
     return new Promise((ended) => {
       this.contents.once('render-process-gone', () => ended());
       this.contents.forcefullyCrashRenderer();

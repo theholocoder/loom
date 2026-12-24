@@ -53,6 +53,7 @@ const team = (site: string) => `<!doctype html><title>Team</title><body style="m
 
 const PAGES: Record<string, string> = {
   '/asks': `<title>Asks</title><button onclick="const name = prompt('Your name?', 'Ada'); document.querySelector('output').append(confirm('Sure, ' + name + '?') ? 'Said yes.' : 'Said no.')">Ask</button><output></output>`,
+  '/welcomes': "<title>Welcomes</title><script>setTimeout(() => alert('Welcome'), 300)</script>",
   '/nags': "<title>Nags</title><script>setTimeout(() => { for (;;) alert('Again and again'); }, 300)</script>",
   '/busy': '<title>Busy</title><button onclick="const end = Date.now() + 4000; while (Date.now() < end);">Work</button>',
   '/target': `<title>Target</title><output></output><button aria-label="Red" style="position:absolute;left:280px;top:680px;width:60px;height:60px;border:0;background:red" onclick="document.querySelector('output').append('Hit ' + event.clientX + ',' + event.clientY + '. ')"></button>`,
@@ -166,7 +167,7 @@ function agentTurns(): Turns {
     ],
     'Ask first': [
       {
-        chunks: [opens('/asks'), uses('browser_snapshot'), act('click', { ref: 'e1' }), uses('browser_snapshot'), uses('browser_dialog', { accept: true, text: 'Grace' }), uses('browser_dialog', { accept: false }), uses('browser_snapshot'), opens('/nags'), { hold: 'nagged' }, uses('browser_status'), 'Asked.'],
+        chunks: [opens('/asks'), uses('browser_snapshot'), act('click', { ref: 'e1' }), uses('browser_snapshot'), uses('browser_dialog', { accept: true, text: 'Grace' }), { hold: 'confirms' }, uses('browser_status'), uses('browser_dialog', { accept: false }), uses('browser_snapshot'), opens('/nags'), { hold: 'nagged' }, uses('browser_status'), 'Asked.'],
       },
     ],
     'Run scripts': [
@@ -387,16 +388,18 @@ test('lets the agent or the user answer an alert, a confirmation and a prompt', 
   app.context().on('dialog', () => undefined);
   const id = await start('Ask first');
   await viewWorking('Ask first');
-  await expect.poll(() => page(id)).toMatchObject({ alert: { text: 'Again and again' } });
+  await expect.poll(() => page(id), { timeout: 20_000 }).toMatchObject({ alert: { text: 'Sure, Grace?' } });
+  machine.release('confirms');
+  await expect.poll(() => page(id), { timeout: 20_000 }).toMatchObject({ alert: { text: 'Again and again' } });
   machine.release('nagged');
-  const cards = await ran(id, 9);
+  const cards = await ran(id, 10);
 
   expect(cards[2]!.output).toContain('prompt: Your name?\nanswer it holds: Ada');
   expect(cards[3]).toMatchObject({ status: 'failed', output: expect.stringContaining('Answer it with browser_dialog') });
-  expect(cards[4]!.output).toContain('confirm: Sure, Grace?');
-  expect(cards[5]!.status).toBe('completed');
-  expect(cards[6]!.output).toContain('- text "Said no."');
-  expect(cards[8]!.output).toContain('alert: Again and again');
+  expect(cards[5]!.output).toContain('confirm: Sure, Grace?');
+  expect(cards[6]!.status).toBe('completed');
+  expect(cards[7]!.output).toContain('- text "Said no."');
+  expect(cards[9]!.output).toContain('alert: Again and again');
 
   await window.getByRole('alertdialog').getByRole('button', { name: 'OK' }).click();
   await expect.poll(() => page(id)).toMatchObject({ alert: { text: 'Again and again' } });
@@ -410,6 +413,27 @@ test('lets the agent or the user answer an alert, a confirmation and a prompt', 
   await window.getByRole('button', { name: 'Reload the page' }).click();
   await expect.poll(() => page(id), { intervals: [20] }).not.toHaveProperty('alert');
   await expect.poll(() => page(id)).toMatchObject({ alert: { text: 'Again and again' } });
+});
+
+test('leaves a page with an ordinary alert without ending its process', async () => {
+  const gone = () => app.evaluate(() => (globalThis as { ended?: number }).ended ?? 0);
+  await app.evaluate(({ app: electron }) => electron.on('render-process-gone', () => ((globalThis as { ended?: number }).ended = ((globalThis as { ended?: number }).ended ?? 0) + 1)));
+  await showPanel();
+  await open('/welcomes');
+  await expect.poll(page).toMatchObject({ alert: { text: 'Welcome' } });
+  await window.getByRole('button', { name: 'Reload the page' }).click();
+  await expect.poll(page, { intervals: [20] }).not.toHaveProperty('alert');
+  await expect.poll(page).toMatchObject({ alert: { text: 'Welcome' } });
+  await open('/links');
+  await expect.poll(page).toMatchObject({ title: 'Links', loading: false });
+  expect((await page())!.alert).toBeUndefined();
+  expect(await gone()).toBe(0);
+
+  await open('/nags');
+  await expect.poll(page).toMatchObject({ alert: { text: 'Again and again' } });
+  await open('/links');
+  await expect.poll(page).toMatchObject({ title: 'Links', loading: false });
+  expect(await gone()).toBe(1);
 });
 
 test('runs the agent’s script in the page, and gives it nothing the page may not have', async () => {

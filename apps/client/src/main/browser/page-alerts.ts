@@ -4,6 +4,7 @@ import { siteOfLiveFrame } from './closed-frames';
 import type { AlertSaid, PageEvents } from './page';
 
 const MAX_TEXT = 5_000;
+const REFUSED_BEFORE_HELD = 20;
 
 const KINDS = ['alert', 'confirm', 'prompt'] as const;
 
@@ -37,6 +38,8 @@ export class PageAlerts {
   // A frame of another site runs apart from its page, so both can wait for an answer at once.
   private waiting: OpenAlert[] = [];
   private leaving = false;
+  private refused = 0;
+  private held: (() => void) | undefined;
 
   constructor(
     contents: WebContents,
@@ -49,8 +52,7 @@ export class PageAlerts {
     electron.on('-cancel-dialogs', () => this.dismissAll());
     contents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
       if (!isMainFrame || isSameDocument || !this.open) return;
-      this.leaving = true;
-      this.dismissAll();
+      void this.leave();
     });
     contents.on('did-navigate', () => (this.leaving = false));
     contents.on('did-fail-load', (_event, _code, _description, _url, isMainFrame) => isMainFrame && (this.leaving = false));
@@ -59,6 +61,15 @@ export class PageAlerts {
 
   get open(): boolean {
     return this.waiting.length > 0;
+  }
+
+  // A script that opens alerts in a loop never lets the next page load: the promise resolves once it is clear that it won't.
+  leave(): Promise<void> {
+    this.leaving = true;
+    this.refused = 0;
+    const held = new Promise<void>((resolve) => (this.held = resolve));
+    this.dismissAll();
+    return held;
   }
 
   answer({ accept, text = '' }: AlertAnswer): void {
@@ -70,7 +81,11 @@ export class PageAlerts {
 
   private opened({ frame, dialogType, messageText, defaultPromptText }: Dialog, answered: Answered): void {
     const kind = KINDS.find((known) => known === dialogType);
-    if (!kind || this.leaving) return answered(false, '');
+    if (!kind || this.leaving) {
+      answered(false, '');
+      if (kind && ++this.refused === REFUSED_BEFORE_HELD) this.held?.();
+      return;
+    }
     const site = (frame && siteOfLiveFrame(frame)) ?? '';
     const said = { kind, text: messageText.slice(0, MAX_TEXT), ...(kind === 'prompt' && { preset: defaultPromptText.slice(0, MAX_TEXT) }), site };
     this.waiting.push({ said, answered });
