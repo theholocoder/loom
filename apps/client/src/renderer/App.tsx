@@ -301,7 +301,7 @@ function Workspace() {
     );
   };
   const addProject = () => openAddProject();
-  const forgeProjects = onePerGroup(projects).filter((p) => places.startFrom(p).project.forge.state === 'available');
+  const forgeProjects = onePerGroup(projects).filter((p) => places.startFrom(p, { forIssue: true }).project.forge.state === 'available');
   const inbox = useInbox();
   const windowSize = useWindowSize();
   const [sideShown, setSideShown] = useState(false);

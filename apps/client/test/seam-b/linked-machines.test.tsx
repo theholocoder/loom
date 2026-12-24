@@ -351,12 +351,12 @@ describe('a machine that drops', () => {
 
   it('says so when a new Session’s Project was removed on its machine', async () => {
     const onlyThere = onMachine(DESK, project(4, 'billing', 'git@github.com:acme/billing.git'));
-    const main = start({ projects: [here, onlyThere], sessions: [session(deskId, 'Add export', { projectId: onlyThere.id })] });
+    const main = start({ machines: linkedTo(linkedMachine(desk)), projects: [here, onlyThere], sessions: [session(deskId, 'Add export', { projectId: onlyThere.id })] });
     openFromSidebar('Add export');
     fireEvent.click(inbox().getByRole('button', { name: 'New Session' }));
     await typeIn(composer(), 'Do it');
     act(() => main.publish('projects', [here]));
-    expect(screen.getByText('This Project is no longer on desk. Pick another one.')).toBeTruthy();
+    expect(screen.getByText('desk no longer has this Project. Pick another one.')).toBeTruthy();
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(true);
   });
 

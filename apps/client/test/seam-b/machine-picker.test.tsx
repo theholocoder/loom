@@ -210,10 +210,48 @@ describe('the machine last used for a Project', () => {
     typeIn(composer(), 'Do it');
     act(() => main.publish('projects', [there]));
     expect(picked()).toBe('This machine');
-    expect(form().getByText('This Project is no longer on this machine. Pick another one.')).toBeTruthy();
+    expect(form().getByText('This machine no longer has this Project. Pick another one.')).toBeTruthy();
     expect(sendButton().disabled).toBe(true);
     pickMachine('desk');
     expect(await started(main)).toMatchObject({ projectId: there.id, prompt: 'Do it' });
+  });
+
+  it('says so when it was this one, which no longer has the Project', () => {
+    start({ ...usedLast(0), projects: [there], sessions: [addExport] });
+    startNewSession();
+    expect(picked()).toBe('desk');
+    expect(form().getByText('This machine no longer has this Project. This Session starts on desk.')).toBeTruthy();
+  });
+
+  it('lets a held prompt go to this machine once the last machine is unlinked', async () => {
+    const main = start();
+    startNewSession();
+    pickMachine('desk');
+    typeIn(composer(), 'Do it');
+    act(() => {
+      main.publish('machines', linkedTo());
+      main.publish('machinesInView', []);
+      main.publish('projects', [here]);
+      main.publish('sessions', [fixLogin]);
+      main.publish('environments', [environment('native')]);
+    });
+    expect(form().getByText('That machine is no longer linked. Pick another one.')).toBeTruthy();
+    expect(sendButton().disabled).toBe(true);
+    pickMachine('This machine');
+    expect(machine()).toBeNull();
+    expect(await started(main)).toMatchObject({ projectId: here.id, prompt: 'Do it' });
+  });
+
+  it('is not shared with another checkout of the same repository', async () => {
+    const second = project(2, 'loom-again', here.forge.remote);
+    const main = start({ ...usedLast(DESK), projects: [here, second, there] });
+    startNewSession();
+    pickProject(screen.getByRole('main', { name: 'New Session' }), 'loom-again');
+    expect(picked()).toBe('This machine');
+    expect(form().queryByText(/This Session starts on/)).toBeNull();
+    typeIn(composer(), 'Do it');
+    expect(await started(main)).toMatchObject({ projectId: second.id });
+    expect(main.value('settings').lastMachines).toEqual({ [LOOM]: DESK });
   });
 
   it('is not used by a Session asked for on one machine', () => {
@@ -311,6 +349,21 @@ describe('what the picked machine offers', () => {
     expect(await started(main)).toMatchObject({ model: 'big' });
   });
 
+  it('is still checked when the form is left meanwhile', async () => {
+    let answer: (models: ModelChoice[]) => void = () => {};
+    const main = start({}, { 'projects.models': ({ id }) => (id === here.id ? [model('big')] : new Promise((resolve) => (answer = resolve))) });
+    startNewSession();
+    fireEvent.click(form().getByRole('button', { name: /^Agent options/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'big' }));
+    typeIn(composer(), 'Do it');
+    pickMachine('desk');
+    openFromSidebar('Fix login');
+    fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: 'New Session draft' }));
+    expect(sendButton().disabled).toBe(true);
+    await act(async () => answer([model('big')]));
+    expect(await started(main)).toMatchObject({ projectId: there.id, model: 'big' });
+  });
+
   it('finds the existing branch in its own worktrees, or asks for another', async () => {
     const worktree = (path: string) => ({ path, branch: 'feature' });
     const main = start(
@@ -349,6 +402,16 @@ describe('Sessions started from an issue or a Merge request', () => {
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Pick a Project' })).getByRole('option', { name: /loom/ }));
     expect(picked()).toBe('desk');
     await waitFor(() => expect(main.calls('projects.issues')).toEqual([{ id: there.id }]));
+  });
+
+  it('start on a machine that can read the issues when the last one can’t, and say so', async () => {
+    const main = start({ ...usedLast(DESK), projects: [here, { ...there, forge: { ...there.forge, state: 'signed-out' } }] });
+    fireEvent.click(screen.getByRole('button', { name: 'More ways to start' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /issue/i }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Pick a Project' })).getByRole('option', { name: /loom/ }));
+    expect(picked()).toBe('This machine');
+    expect(form().getByText('desk can’t read the issues of this Project. This Session starts on this machine.')).toBeTruthy();
+    await waitFor(() => expect(main.calls('projects.issues')).toEqual([{ id: here.id }]));
   });
 
   it('are offered by the Forge access of that machine', () => {

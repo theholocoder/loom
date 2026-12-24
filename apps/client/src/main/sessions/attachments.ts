@@ -110,7 +110,7 @@ export class Attachments {
     if (!(data instanceof Uint8Array) || !Number.isSafeInteger(offset) || offset < 0) throw new Error('An upload needs its bytes and where they go.');
     if (path !== undefined && !this.isUpload(path)) throw new Error('This is not an upload of an attachment.');
     if (offset + data.byteLength > MAX_ATTACHMENT_BYTES) throw new UserError(`An attachment is at most ${bytesLabel(MAX_ATTACHMENT_BYTES)}.`);
-    this.clearUploadsLeft();
+    this.clearUploadsLater();
     const folder = join(this.userDataDir, UPLOADS_FOLDER);
     await mkdir(folder, { recursive: true });
     const upload = path ?? join(folder, randomUUID());
@@ -128,7 +128,7 @@ export class Attachments {
     this.clearing = undefined;
   }
 
-  private clearUploadsLeft(): void {
+  private clearUploadsLater(): void {
     this.close();
     this.clearing = this.clock.setTimeout(() => {
       this.clearing = undefined;

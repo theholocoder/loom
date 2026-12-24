@@ -10,6 +10,10 @@ export const THIS_MACHINE_LABEL = 'This machine';
 
 const NO_MACHINES: MachineInView[] = [];
 
+export function inSentence(number: MachineNumber, name: string): string {
+  return number === THIS_MACHINE ? 'this machine' : name;
+}
+
 export function runsHere({ id }: { id: number }): boolean {
   return machineOf(id) === THIS_MACHINE;
 }
@@ -22,9 +26,11 @@ export function useMachinesInView(): MachineInView[] {
   return useTopic('machinesInView') ?? NO_MACHINES;
 }
 
-export function useReachableMachines(): LinkedMachine[] {
+export type UsableMachine = LinkedMachine & { link: LinkState };
+
+export function useReachableMachines(): UsableMachine[] {
   const machines = useTopic('machines');
-  return useMemo(() => machines?.linked.filter(({ link }) => link !== null) ?? [], [machines]);
+  return useMemo(() => machines?.linked.filter((machine): machine is UsableMachine => machine.link !== null) ?? [], [machines]);
 }
 
 export function useMachineHas(number: MachineNumber, feature: string): boolean {
@@ -33,7 +39,7 @@ export function useMachineHas(number: MachineNumber, feature: string): boolean {
 }
 
 export function useMachinesToUpdate(): { number: MachineNumber; text: string }[] {
-  return useReachableMachines().flatMap(({ number, name, link }) => (link?.state === 'incompatible' ? [{ number, text: updateNeeded(link.update, name) }] : []));
+  return useReachableMachines().flatMap(({ number, name, link }) => (link.state === 'incompatible' ? [{ number, text: updateNeeded(link.update, name) }] : []));
 }
 
 export function linkProblem(link: LinkState, name: string): string | undefined {

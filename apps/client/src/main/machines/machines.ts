@@ -258,7 +258,7 @@ export class Machines {
     const address = accepted.port === undefined ? undefined : machineAddressText({ host: caller.address, port: accepted.port });
     await this.inTurn(async () => {
       if (caller.wire.closed) throw new WireClosed();
-      await this.keepLink(caller.key, accepted.hello, { reachesThis: true, ...(address !== undefined && { address }) }, true);
+      await this.keepLink(caller.key, accepted.hello, { reachesThis: true, ...(address !== undefined && { address }) }, { awaited: true });
     });
     caller.wire.sendLast({ type: 'linked' });
   }
@@ -327,7 +327,7 @@ export class Machines {
     }
   }
 
-  private async keepLink(key: PublicKey, hello: Hello, change: { address?: string; reachesThis?: true }, awaited = false): Promise<void> {
+  private async keepLink(key: PublicKey, hello: Hello, change: { address?: string; reachesThis?: true }, { awaited = false } = {}): Promise<void> {
     const { number } = await this.store.link(key, hello, change);
     if (awaited) this.awaited.add(number);
     if (change.address !== undefined) await this.reach(number);

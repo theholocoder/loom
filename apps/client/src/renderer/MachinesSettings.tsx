@@ -7,6 +7,7 @@ import { useApi, useTopic } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { CopyText } from './copy';
 import { useDates } from './dates';
+import { linkProblem } from './machines';
 import { Setting, TextSetting } from './SettingControls';
 
 const CODE_ENDED: Record<CodeEnd, string> = {
@@ -228,23 +229,17 @@ function MachineState({ link, name }: { link: LinkState; name: string }) {
       return (
         <span className="row st-disconnected">
           <CircleX className="sm" />
-          <span>{offlineText(link.reason) ?? (link.since === undefined ? 'Offline' : `Offline since ${dates.full(link.since)}`)}</span>
+          <span>{link.reason ? linkProblem(link, name) : link.since === undefined ? 'Offline' : `Offline since ${dates.full(link.since)}`}</span>
         </span>
       );
     case 'incompatible':
       return (
         <span className="row st-unresponsive">
           <TriangleAlert className="sm" />
-          <span>{link.update === 'this' ? 'Update Loom on this machine' : `Update Loom on ${name}`}</span>
+          <span>{linkProblem(link, name)}</span>
         </span>
       );
   }
-}
-
-function offlineText(reason: Extract<LinkState, { state: 'offline' }>['reason']): string | undefined {
-  if (reason === 'refused') return 'It no longer accepts this machine. Link it again.';
-  if (reason === 'other-machine') return 'Another machine answers at this address. Correct the address.';
-  return undefined;
 }
 
 function RemoveMachine({ machine: { number, name }, onClose }: { machine: LinkedMachine; onClose: () => void }) {

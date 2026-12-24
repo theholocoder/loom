@@ -115,11 +115,11 @@ describe("Settings' Machines page", () => {
     expect(row('tower').getByText('Connecting')).toBeTruthy();
     expect(row('mac').getByText(/^Offline since/)).toBeTruthy();
     expect(row('asleep').getByText('Offline')).toBeTruthy();
-    expect(row('old').getByText('Update Loom on old')).toBeTruthy();
-    expect(row('new').getByText('Update Loom on this machine')).toBeTruthy();
+    expect(row('old').getByText('Update Loom on old to use it from here.')).toBeTruthy();
+    expect(row('new').getByText('Update Loom on this machine to use new.')).toBeTruthy();
     expect(row('tablet').getByText("This machine can't use it")).toBeTruthy();
     expect(row('tablet').getByText('Can use this machine')).toBeTruthy();
-    expect(row('moved').getByText(/Another machine answers at this address/)).toBeTruthy();
+    expect(row('moved').getByText(/Another machine answers at the address of moved/)).toBeTruthy();
     expect(row('strict').getByText(/no longer accepts this machine/)).toBeTruthy();
   });
 
