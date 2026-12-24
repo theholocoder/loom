@@ -1,4 +1,4 @@
-import type { EnvironmentStatus, Project } from '../shared/api';
+import { helperModelOn, type EnvironmentStatus, type Project } from '../shared/api';
 import { useTopic } from './api';
 import { environmentIsHere } from './machines';
 import type { SelectOption } from './Popover';
@@ -9,7 +9,16 @@ const NONE_OFF: readonly string[] = [];
 
 export function useAgentsOff(environmentId: string | undefined): readonly string[] {
   const off = useTopic('settings')?.agentsOff ?? NONE_OFF;
-  return environmentId === undefined || environmentIsHere(environmentId) ? off : NONE_OFF;
+  const environments = useTopic('environments');
+  if (environmentId === undefined || environmentIsHere(environmentId)) return off;
+  return environments?.find((e) => e.id === environmentId)?.agentsOff ?? NONE_OFF;
+}
+
+export function useSmartNamesOn(environmentId: string | undefined): boolean {
+  const settings = useTopic('settings');
+  const environments = useTopic('environments');
+  if (environmentId !== undefined && !environmentIsHere(environmentId)) return !!environments?.find((e) => e.id === environmentId)?.smartNames;
+  return !!settings && helperModelOn(settings.smartNames, (name) => !settings.agentsOff.includes(name));
 }
 
 export function useAgentOptions(environmentId: string | undefined, picked: string | undefined): SelectOption<string>[] {
@@ -21,8 +30,8 @@ export function useAgentOptions(environmentId: string | undefined, picked: strin
   return [...(picked === undefined ? [{ value: FIRST_READY, label: 'The first agent found ready' }] : []), ...names.map((name) => ({ value: name, label: off.includes(name) ? `${name} (off)` : name }))];
 }
 
-export function readyAgentsOf(environments: readonly EnvironmentStatus[] | undefined, project: Project | undefined, agentsOff: readonly string[]): string[] {
-  const agents = environments?.find((e) => e.id === project?.checkout.environmentId)?.agents ?? [];
+export function readyAgentsOf(environments: readonly EnvironmentStatus[] | undefined, environmentId: string | undefined, agentsOff: readonly string[]): string[] {
+  const agents = environments?.find((e) => e.id === environmentId)?.agents ?? [];
   return agents.filter((a) => a.state === 'ready' && !agentsOff.includes(a.name)).map((a) => a.name);
 }
 

@@ -53,6 +53,7 @@ import { ResizeEdge } from './ResizeEdge';
 import { shortcutLabel, useBindings } from './shortcuts';
 import { useWindowLayout } from './WindowLayout';
 import { isFreeEscape } from './escape';
+import { usePageSizes } from './page-sizes';
 
 export const AREA_LABELS: Record<PanelAreaName, string> = { side: 'Side area', dock: 'Dock' };
 const STACK_SIDES: Record<PanelAreaName, Record<PanelStack, { where: string; way: string }>> = {
@@ -523,6 +524,7 @@ function PanelStackView({
   const otherStack: PanelStack = stack === 'first' ? 'second' : 'first';
   const SplitIcon = area === 'side' ? Rows2 : Columns2;
   const splits = (panel: PanelId) => !stackOf(areaState, otherStack).panels.length && state.panels.some((p) => kindOf(p) !== kindOf(panel));
+  const pageSizes = usePageSizes(session.id);
   const menuFor = (panel: PanelId): ContextMenuSection[] => [
     [
       { label: `Move to the ${AREA_LABELS[other]}`, icon: other === 'dock' ? PanelBottom : PanelRight, run: () => control.move(panel) },
@@ -545,8 +547,9 @@ function PanelStackView({
           ]
         : []),
     ],
+    panel === 'browser' ? pageSizes : [],
     [{ label: 'Close', icon: X, run: () => control.close(panel) }],
-  ];
+  ].filter((section) => section.length > 0);
   const reviewable = area === 'side' && !reviewing && state.shown && canReview(state.shown) ? state.shown : undefined;
   const reviewBinding = useBindings().reviewChanges;
   const reviewShortcut = reviewBinding && shortcutLabel(reviewBinding);

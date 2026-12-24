@@ -32,6 +32,8 @@ Before you clone:
 - The Project needs an `origin` over https or ssh.
 - git on the other machine must be able to clone it without asking anything. In a terminal there, run `git ls-remote <address of origin>` once. Sign in, or accept the server's key, if it asks.
 
+To clone it, start a new Session on the Project and pick that machine under **Machine**. Loom doesn't know the branches and models there yet, so the Session starts from the default branch with the agent's default model. Write your prompt and send it: it starts once the clone is done. Keep Loom open until then. If the clone fails, Loom shows git's error and keeps your prompt.
+
 The clone goes in the other machine's **Projects folder**, `~/loom/projects` unless you change it there in **Settings > Git**. Loom never clones into a folder that already has files.
 
 git doesn't clone the files it ignores, such as `.env`. Loom lists them, and you tick those to send. `.env` files are ticked to start with. A file you don't tick is never read.

@@ -1,5 +1,5 @@
 import { isPort } from '../../shared/machine-address';
-import type { MachineUpdate, UpdateState } from '../../shared/machines';
+import { CLONE_FEATURE, UPDATE_FEATURE, type MachineUpdate, type UpdateState } from '../../shared/machines';
 import { machineName } from '../../shared/machine-names';
 
 export interface Protocol {
@@ -9,9 +9,7 @@ export interface Protocol {
 
 export const LINK_PROTOCOL: Protocol = { version: 1, oldest: 1 };
 
-export const CLONE_FEATURE = 'clone';
-
-export const LINK_FEATURES: readonly string[] = [CLONE_FEATURE];
+export const LINK_FEATURES: readonly string[] = [CLONE_FEATURE, UPDATE_FEATURE];
 
 export interface Hello {
   protocol: Protocol;
@@ -27,6 +25,7 @@ export interface Answer {
   result?: unknown;
   error?: string;
   expected?: boolean;
+  unknown?: boolean;
 }
 
 interface LinkingMessages {
@@ -56,7 +55,7 @@ interface OwnerMessages extends LinkingAnswers {
   hello: { hello: Hello };
   answer: { id: string; answer: Answer };
   value: { id: number; value?: unknown };
-  ended: { id: number };
+  ended: { id: number; unknown?: boolean };
   update: { update: MachineUpdate };
   installing: { id: string; refused?: string };
   ping: {};
@@ -80,6 +79,7 @@ const digest = text(/^[0-9a-f]{64}$/);
 const name = text(/^[\w.]{1,100}$/);
 const count: Read<number> = (value) => (Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : undefined);
 const port: Read<number> = (value) => (isPort(value) ? value : undefined);
+const flag: Read<boolean> = (value) => value === true;
 const plainObject: Read<object> = (value) => (typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Uint8Array) ? value : undefined);
 const refusal: Read<Refusal> = (value) => (value === 'code' ? 'code' : typeof value === 'string' ? 'not-linked' : undefined);
 
@@ -100,7 +100,7 @@ const answer: Read<Answer> = (value) => {
   const given = plainObject(value) as Record<string, unknown> | undefined;
   if (!given) return undefined;
   if (given.error === undefined) return { result: given.result };
-  return typeof given.error === 'string' ? { error: given.error, expected: given.expected === true } : undefined;
+  return typeof given.error === 'string' ? { error: given.error, expected: given.expected === true, ...(given.unknown === true && { unknown: true }) } : undefined;
 };
 
 const shortText: Read<string> = (value) => (typeof value === 'string' ? value.slice(0, 500) : undefined);
@@ -147,7 +147,7 @@ const OWNER_SHAPES: Shapes<OwnerMessages> = {
   refused: { reason: refusal },
   answer: { id: uuid, answer },
   value: { id: count, value: { any: true } },
-  ended: { id: count },
+  ended: { id: count, unknown: { optional: flag } },
   update: { update },
   installing: { id: uuid, refused: { optional: shortText } },
   ping: {},

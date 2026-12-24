@@ -1,4 +1,4 @@
-import { Copy, Ellipsis, type LucideIcon } from 'lucide-react';
+import { Check, Copy, Ellipsis, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Popover } from './Popover';
@@ -8,6 +8,7 @@ export interface ContextMenuItem {
   label: string;
   icon?: LucideIcon;
   disabled?: boolean;
+  chosen?: boolean;
   shortcut?: ShortcutName;
   run?: () => void;
   open?: (anchor: RefObject<HTMLElement | null>, close: () => void) => ReactNode;
@@ -152,9 +153,10 @@ function Section({ first, section, onPick }: { first: boolean; section: ContextM
         const Icon = item.icon;
         const shortcut = item.shortcut && bindings[item.shortcut];
         return (
-          <button key={item.label} type="button" role="menuitem" aria-label={item.label} aria-keyshortcuts={shortcut && ariaShortcut(shortcut)} disabled={item.disabled} onClick={() => onPick(item)}>
+          <button key={item.label} type="button" role={item.chosen === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={item.chosen} aria-label={item.label} aria-keyshortcuts={shortcut && ariaShortcut(shortcut)} disabled={item.disabled} onClick={() => onPick(item)}>
             {Icon ? <Icon className="sm" /> : <span className="menu-icon-space" />}
             <span className="grow">{item.label}</span>
+            {item.chosen && <Check className="sm" />}
             {shortcut && <kbd aria-hidden="true">{shortcutLabel(shortcut)}</kbd>}
           </button>
         );

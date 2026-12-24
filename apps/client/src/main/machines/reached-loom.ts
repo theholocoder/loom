@@ -4,7 +4,7 @@ import { UserError } from '../../shared/errors';
 import { commandAccess, topicAccess } from '../../shared/link-access';
 import { sentAsChanges, withListChange, type ListChange } from '../../shared/list-changes';
 import { parseMachineAddress } from '../../shared/machine-address';
-import type { LinkedMachine, LinkState, MachineUpdate, OfflineReason } from '../../shared/machines';
+import { UPDATE_FEATURE, updateNeeded, type LinkedMachine, type LinkState, type MachineUpdate, type OfflineReason } from '../../shared/machines';
 import type { Clock, TimerHandle } from '../clock';
 import { answersWithin, dial, OtherMachine, type LinkedWire } from './dial';
 import type { Identity } from './identity';
@@ -48,6 +48,7 @@ export class ReachedLoom implements LinkedLoom {
   readonly api: LoomApi;
   private state: LinkState = { state: 'connecting' };
   private offered: ReadonlySet<string> = new Set();
+  private lacksSome = false;
   private wire: LinkedWire | undefined;
   private run: string | undefined;
   private readonly calls = new Map<string, PendingCall>();
@@ -75,7 +76,7 @@ export class ReachedLoom implements LinkedLoom {
   get machine(): LinkedMachine {
     const { number, name, address, reachesThis, version } = this.options.link();
     const update = this.state.state === 'connected' || this.state.state === 'incompatible' ? this.offeredUpdate : undefined;
-    return { number, name, address, link: this.state, reachesThis, version, ...(update && { update }) };
+    return { number, name, address, link: this.state, reachesThis, version, ...(this.offered.size > 0 && { features: [...this.offered] }), ...(this.lacksSome && { lacksSome: true }), ...(update && { update }) };
   }
 
   get features(): ReadonlySet<string> {
@@ -127,7 +128,7 @@ export class ReachedLoom implements LinkedLoom {
         answeredInTime();
         throw error;
       });
-      if (answer.type === 'hello' && loomToUpdate(hello().protocol, answer.hello.protocol) === 'other') await this.readUpdate(wire);
+      if (answer.type === 'hello' && answer.hello.features.includes(UPDATE_FEATURE) && loomToUpdate(hello().protocol, answer.hello.protocol) === 'other') await this.readUpdate(wire);
       answeredInTime();
       if (attempt.signal.aborted) return wire.close();
       if (answer.type === 'hello') return this.met(wire, answer.hello);
@@ -213,6 +214,7 @@ export class ReachedLoom implements LinkedLoom {
     this.wire = wire;
     this.run = hello.run;
     this.offered = new Set(hello.features);
+    this.lacksSome = false;
     wire.whenClosed(() => this.dropped(wire));
     wire.trust((message) => {
       if (message.type === 'answer') this.answered(message.id, message.answer);
@@ -221,8 +223,7 @@ export class ReachedLoom implements LinkedLoom {
       else if (message.type === 'update') {
         this.offeredUpdate = message.update;
         this.options.onChange();
-      }
-      else if (message.type === 'ended') console.warn(`a linked machine refused the topic "${this.subscriptions.get(message.id)?.topic}"`);
+      } else if (message.type === 'ended') this.ended(message.id, message.unknown === true);
     });
     if (wire.closed) return;
     for (const [id, subscription] of this.subscriptions) this.sendSubscription(id, subscription);
@@ -281,7 +282,7 @@ export class ReachedLoom implements LinkedLoom {
   private unreachable(): UserError | undefined {
     if (this.stopped) return this.unlinked();
     if (this.state.state === 'offline') return new UserError(`${this.name} is offline.`);
-    if (this.state.state === 'incompatible') return new UserError(this.state.update === 'this' ? `Update Loom on this machine to use ${this.name}.` : `Update Loom on ${this.name} to use it from here.`);
+    if (this.state.state === 'incompatible') return new UserError(updateNeeded(this.state.update, this.name));
     return undefined;
   }
 
@@ -326,12 +327,26 @@ export class ReachedLoom implements LinkedLoom {
     }
   }
 
-  private answered(id: string, { result, error, expected }: Answer): void {
+  private ended(id: number, unknown: boolean): void {
+    console.warn(`a linked machine ${unknown ? "doesn't know" : 'refused'} the topic "${this.subscriptions.get(id)?.topic}"`);
+    if (unknown) this.foundLacking();
+  }
+
+  private foundLacking(): void {
+    if (this.lacksSome) return;
+    this.lacksSome = true;
+    this.options.onChange();
+  }
+
+  private answered(id: string, { result, error, expected, unknown }: Answer): void {
     this.wire?.send({ type: 'got', id });
     const call = this.calls.get(id);
     if (!call) return;
     this.calls.delete(id);
-    if (error === undefined) call.resolve(result);
+    if (unknown) {
+      this.foundLacking();
+      call.reject(new UserError(`Loom on ${this.name} is too old for this. Update it there.`));
+    } else if (error === undefined) call.resolve(result);
     else call.reject(expected ? new UserError(error) : new Error(error));
   }
 

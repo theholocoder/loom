@@ -4,6 +4,7 @@ import type { PublicKey } from './identity';
 import { linkProof, newNonce, sameProof, type LinkCode, type LinkExchange } from './link-code';
 import type { Hello } from './link-messages';
 import type { Caller } from './listener';
+import { WireClosed } from './wire';
 
 interface Accepted {
   hello: Hello;
@@ -24,7 +25,12 @@ export async function showCodeTo({ wire, key, address }: Caller, connectingNonce
   return accepted.type === 'accept' ? accepted : undefined;
 }
 
-export async function linkWithCode(wire: LinkedWire, code: string, keys: Pick<LinkExchange, 'connecting' | 'showing'>, accept: Accepted): Promise<Hello> {
+interface Linked {
+  hello: Hello;
+  confirmed: boolean;
+}
+
+export async function linkWithCode(wire: LinkedWire, code: string, keys: Pick<LinkExchange, 'connecting' | 'showing'>, accept: Accepted): Promise<Linked> {
   const connectingNonce = newNonce();
   wire.send({ type: 'link', nonce: connectingNonce });
   const challenge = await wire.next();
@@ -34,8 +40,12 @@ export async function linkWithCode(wire: LinkedWire, code: string, keys: Pick<Li
   const answer = await wire.next();
   if (answer.type !== 'proven' || !sameProof(answer.proof, linkProof(code, 'showing', exchange))) throw wrongCode();
   wire.send({ type: 'accept', ...accept });
-  if ((await wire.next()).type !== 'linked') throw new UserError(`${answer.hello.name} didn't keep the link. Try again with a new code.`);
-  return answer.hello;
+  const last = await wire.next().catch((error: unknown) => {
+    if (error instanceof WireClosed) return undefined;
+    throw error;
+  });
+  if (last && last.type !== 'linked') throw new UserError(`${answer.hello.name} didn't keep the link. Try again with a new code.`);
+  return { hello: answer.hello, confirmed: last !== undefined };
 }
 
 function wrongCode(): UserError {

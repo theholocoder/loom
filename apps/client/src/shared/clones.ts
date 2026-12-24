@@ -48,9 +48,9 @@ export interface CloneElsewhereParams {
   session: Omit<Commands['sessions.start']['params'], 'projectId'>;
 }
 
-export type CloneElsewhereState = ({ state: 'cloning' } & CloneProgress) | { state: 'copying'; copied: number; total: number } | { state: 'starting'; projectId: number } | { state: 'started'; sessionId: number } | { state: 'failed'; error: string; projectId?: number };
+export type CloneElsewhereState = ({ state: 'cloning' } & CloneProgress) | { state: 'copying'; copied: number; total: number } | { state: 'starting'; clonedAs: number } | { state: 'started'; sessionId: number; clonedAs: number } | { state: 'failed'; error: string; clonedAs?: number };
 
-export type CloneElsewhere = Pick<CloneElsewhereParams, 'projectId' | 'environmentId' | 'path'> & { id: string; reconnecting?: string; leftOut?: string[] } & CloneElsewhereState;
+export type CloneElsewhere = Pick<CloneElsewhereParams, 'projectId' | 'environmentId' | 'path'> & { id: string; prompt: string; reconnecting?: string; leftOut?: string[] } & CloneElsewhereState;
 
 export function isTickedByDefault({ path, folder }: Pick<IgnoredEntry, 'path' | 'folder'>): boolean {
   const name = path.slice(path.lastIndexOf('/') + 1);

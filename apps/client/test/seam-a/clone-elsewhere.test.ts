@@ -223,7 +223,7 @@ describe('a Project missing on a linked machine', () => {
     rmSync(path);
     ssh.far.release();
     const [failed] = await waitFor(laptop.api, 'clones', only('failed'));
-    expect(failed).toMatchObject({ projectId: expect.any(Number) });
+    expect(failed).toMatchObject({ clonedAs: expect.any(Number) });
     writeFileSync(path, 'Look here');
     await laptop.api.invoke('clones.retry', { id: failed!.id });
     await waitFor(laptop.api, 'clones', only('started'));

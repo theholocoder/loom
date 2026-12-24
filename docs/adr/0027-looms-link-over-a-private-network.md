@@ -9,6 +9,7 @@ Whoever holds a link can run commands as the user on that machine, through an ag
 - **Each machine has its own key.** The two Looms exchange their public keys when they link, and accept only those keys afterwards. The code must prove both keys, so that another machine on the network can't put itself in the middle.
 - **The code works once** and expires after a few minutes. Loom limits the number of tries.
 - **One direction.** A link gives the new machine access to the one that showed the code. Access the other way is a checkbox, off by default.
+- **No half link left unseen.** When the connection drops at the last step, the machine that typed the code keeps the link: it works if the other one kept it too, and otherwise Settings says to link it again, which repairs it in place. The machine that showed the code says when the other one hasn't connected yet.
 - **Removable.** Settings lists the linked machines. Removing one closes its connections at once.
 
 ## One person only

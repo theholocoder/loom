@@ -7,6 +7,7 @@ import { useApi, useTopic } from './api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { CopyText } from './copy';
 import { useDates } from './dates';
+import { linkProblem } from './machines';
 import { Setting, TextSetting } from './SettingControls';
 
 const CODE_ENDED: Record<CodeEnd, string> = {
@@ -185,12 +186,13 @@ export function LinkedMachines() {
 }
 
 function MachineRow({ machine, accessOn, onRemove, onUpdate }: { machine: LinkedMachine; accessOn: boolean; onRemove: () => void; onUpdate: () => void }) {
-  const { number, name, address, link, version, reachesThis } = machine;
+  const { number, name, address, link, version, reachesThis, lacksSome, notSeenYet } = machine;
   return (
     <tr>
       <td>
         <TextSetting label={`Name of ${name}`} stored={name} save={(api, value) => api.invoke('machines.rename', { number, name: value })} />
         {reachesThis && <div className="muted">{accessOn ? 'Can use this machine' : 'Can use this machine when access is on'}</div>}
+        {notSeenYet && <div className="muted">It hasn't connected yet. If linking failed there, link it again with a new code, or remove it.</div>}
       </td>
       <td>
         {address === null ? (
@@ -199,7 +201,10 @@ function MachineRow({ machine, accessOn, onRemove, onUpdate }: { machine: Linked
           <TextSetting label={`Address of ${name}`} stored={address} save={(api, value) => api.invoke('machines.setAddress', { number, address: value })} />
         )}
       </td>
-      <td>{link ? <MachineState link={link} name={name} /> : <span className="muted">This machine can't use it</span>}</td>
+      <td>
+        {link ? <MachineState link={link} name={name} /> : <span className="muted">This machine can't use it</span>}
+        {lacksSome && link?.state === 'connected' && <div className="muted">Update Loom there to use all of it from here.</div>}
+      </td>
       <td>
         {version ? <span className="tech">{version}</span> : <span className="muted">—</span>}
         <MachineUpdateState machine={machine} onAsk={onUpdate} />
@@ -289,23 +294,17 @@ function MachineState({ link, name }: { link: LinkState; name: string }) {
       return (
         <span className="row st-disconnected">
           <CircleX className="sm" />
-          <span>{offlineText(link.reason) ?? (link.since === undefined ? 'Offline' : `Offline since ${dates.full(link.since)}`)}</span>
+          <span>{link.reason ? linkProblem(link, name) : link.since === undefined ? 'Offline' : `Offline since ${dates.full(link.since)}`}</span>
         </span>
       );
     case 'incompatible':
       return (
         <span className="row st-unresponsive">
           <TriangleAlert className="sm" />
-          <span>{link.update === 'this' ? 'Update Loom on this machine' : `Update Loom on ${name}`}</span>
+          <span>{linkProblem(link, name)}</span>
         </span>
       );
   }
-}
-
-function offlineText(reason: Extract<LinkState, { state: 'offline' }>['reason']): string | undefined {
-  if (reason === 'refused') return 'It no longer accepts this machine. Link it again.';
-  if (reason === 'other-machine') return 'Another machine answers at this address. Correct the address.';
-  return undefined;
 }
 
 function RemoveMachine({ machine: { number, name }, onClose }: { machine: LinkedMachine; onClose: () => void }) {

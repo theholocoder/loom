@@ -1,8 +1,12 @@
-import { diffCommentRange, isConversationComment, type ConversationComment, type DiffComment, type MessageComment } from '../../shared/api';
+import { diffCommentRange, isConversationComment, isElementComment, type ConversationComment, type DiffComment, type MessageComment } from '../../shared/api';
 import { markdownQuote } from '../../shared/quotes';
+import { checkElement, elementBlock, type NamedPicture } from './picked-element-prompt';
 
-export function diffCommentBlocks(comments: MessageComment[] | undefined): string[] {
-  return checkComments(comments).map((comment) => (isConversationComment(comment) ? quoteBlock(comment) : commentBlock(comment)));
+export function diffCommentBlocks(comments: MessageComment[] | undefined, pictures: NamedPicture[] = []): string[] {
+  return checkComments(comments).map((comment) => {
+    if (isElementComment(comment)) return elementBlock(comment.element, pictures.find(({ element }) => element === comment.element)?.picture.name);
+    return isConversationComment(comment) ? quoteBlock(comment) : commentBlock(comment);
+  });
 }
 
 function checkComments(comments: MessageComment[] | undefined): MessageComment[] {
@@ -10,6 +14,10 @@ function checkComments(comments: MessageComment[] | undefined): MessageComment[]
   if (!Array.isArray(comments)) throw new Error('Comments must be a list.');
   for (const comment of comments) {
     if (typeof comment !== 'object' || comment === null) throw new Error('A comment must be on the diff or on the conversation.');
+    if (isElementComment(comment)) {
+      checkElement(comment.element);
+      continue;
+    }
     if (isConversationComment(comment)) {
       if (typeof comment.note !== 'string' || !comment.note.trim()) throw new Error('A comment needs a note.');
       if (typeof comment.quote !== 'string' || !comment.quote.trim()) throw new Error('A comment on the conversation needs what it quotes.');

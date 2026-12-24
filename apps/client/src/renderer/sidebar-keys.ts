@@ -4,7 +4,7 @@ import { isFocusLost } from './modal-focus';
 const CONTROLS = 'button, summary, a[href]';
 const OVERLAYS = '[role="dialog"], [role="alertdialog"], .popover';
 
-type ItemKey = `session-${number}` | `tree-${number}` | `group-${string}` | 'section' | 'draft';
+type ItemKey = `session-${number}` | `tree-${number}` | `group-${string}` | `clone-${string}` | 'section' | 'draft';
 
 export const sidebarList = (name: string) => ({ 'data-sidebar-list': name });
 export const sidebarItem = (key: ItemKey) => ({ 'data-sidebar-item': key });

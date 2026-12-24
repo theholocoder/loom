@@ -115,11 +115,11 @@ describe("Settings' Machines page", () => {
     expect(row('tower').getByText('Connecting')).toBeTruthy();
     expect(row('mac').getByText(/^Offline since/)).toBeTruthy();
     expect(row('asleep').getByText('Offline')).toBeTruthy();
-    expect(row('old').getByText('Update Loom on old')).toBeTruthy();
-    expect(row('new').getByText('Update Loom on this machine')).toBeTruthy();
+    expect(row('old').getByText('Update Loom on old to use it from here.')).toBeTruthy();
+    expect(row('new').getByText('Update Loom on this machine to use new.')).toBeTruthy();
     expect(row('tablet').getByText("This machine can't use it")).toBeTruthy();
     expect(row('tablet').getByText('Can use this machine')).toBeTruthy();
-    expect(row('moved').getByText(/Another machine answers at this address/)).toBeTruthy();
+    expect(row('moved').getByText(/Another machine answers at the address of moved/)).toBeTruthy();
     expect(row('strict').getByText(/no longer accepts this machine/)).toBeTruthy();
   });
 
@@ -169,7 +169,7 @@ describe("Settings' Machines page", () => {
     expect(row('packaged').getByText("Installed without Loom's updates. Update it there.")).toBeTruthy();
     expect(row('built').getByText('A development build. Update it there.')).toBeTruthy();
     expect(row('mac').getByText('Loom has no updates on macOS. Update it there.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^Update/ })).toBeNull();
+    for (const name of ['looking', 'going', 'stuck', 'packaged', 'built', 'mac']) expect(screen.queryByRole('button', { name: `Update ${name}` })).toBeNull();
   });
 
   it('shows the name and the address as Loom kept them', async () => {
@@ -238,5 +238,15 @@ describe('a window a linked machine broke', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove workstation' }));
     fireEvent.click(within(screen.getByRole('alertdialog', { name: /Remove workstation/ })).getByRole('button', { name: 'Remove' }));
     expect(await screen.findByText('the disk is full')).toBeTruthy();
+  });
+
+  it('says when a connected machine is too old for all of this one, and when one has not come yet', () => {
+    openMachines(on, [
+      { ...workstation, lacksSome: true },
+      { number: 2, name: 'tablet', address: null, link: null, reachesThis: true, notSeenYet: true },
+    ]);
+    expect(row('workstation').getByText('Connected')).toBeTruthy();
+    expect(row('workstation').getByText('Update Loom there to use all of it from here.')).toBeTruthy();
+    expect(row('tablet').getByText("It hasn't connected yet. If linking failed there, link it again with a new code, or remove it.")).toBeTruthy();
   });
 });

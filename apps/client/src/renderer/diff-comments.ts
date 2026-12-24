@@ -1,4 +1,4 @@
-import type { DiffComment, MessageComment } from '../shared/api';
+import { isElementComment, type DiffComment, type MessageComment } from '../shared/api';
 
 export type Side = 'deletions' | 'additions';
 
@@ -17,7 +17,8 @@ export interface LineRange {
 export type PendingComment = { comment: DiffComment; range: LineRange } | { comment: Exclude<MessageComment, DiffComment>; range?: undefined };
 
 export function withNote(pending: PendingComment, note: string): PendingComment {
-  return pending.range ? { ...pending, comment: { ...pending.comment, note } } : { ...pending, comment: { ...pending.comment, note } };
+  if (pending.range) return { ...pending, comment: { ...pending.comment, note } };
+  return isElementComment(pending.comment) ? pending : { ...pending, comment: { ...pending.comment, note } };
 }
 
 export type Quote = Omit<DiffComment, 'note'> & { last: Required<LinePoint> };

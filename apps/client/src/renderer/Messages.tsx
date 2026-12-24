@@ -1,6 +1,7 @@
 import { CircleX, GitFork, Reply, ShieldCheck, ShieldOff, SquareTerminal, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { modelNameIn, type ModelChoice, type Session, type TranscriptItem } from '../shared/api';
+import { withElementsFolded } from '../shared/picked-elements';
 import { AgentAttachmentList, AttachmentGallery, AttachmentList, InlineImages, shownImageId, type ImageSource, type ShownImage } from './Attachments';
 import { formatDuration } from './Dashboard';
 import { NotificationLabels, SentByParentLabel } from './NestedSessions';
@@ -19,7 +20,7 @@ export function UserMessage({ sessionId, parentId, item, onFork, onOpenSession }
       {item.byParent && parentId !== undefined && <SentByParentLabel parentId={parentId} onOpen={onOpenSession} />}
       {notifications}
       <div className="bubble">
-        {item.text && <Markdown text={item.text} flavour="user" />}
+        {item.text && <Markdown text={withElementsFolded(item.text)} flavour="user" />}
         {item.attachments && <AttachmentList sessionId={sessionId} attachments={item.attachments} />}
         {item.userCommands && <UserCommandsCount count={item.userCommands.length} />}
       </div>

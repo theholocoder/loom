@@ -54,6 +54,8 @@ img.proj-avatar { object-fit: cover; }
 .machine-tag { flex: none; max-width: 40%; gap: 4px; color: var(--muted); font-size: 12px; font-weight: 400; }
 .machine-tag svg { flex: none; }
 .machine-switch { flex: none; }
+.machine-to-update { display: flex; align-items: flex-start; gap: 6px; width: 100%; padding: 6px 8px; border: 0; background: none; color: var(--wait); font-size: 12.5px; text-align: left; }
+.machine-to-update svg { flex: none; margin-top: 2px; }
 .chip.reconnecting { color: var(--wait); }
 .reconnecting svg { animation: spin 1.4s linear infinite; }
 .chip { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; padding: 1px 7px; border-radius: 10px; background: var(--panel2); color: var(--muted); white-space: nowrap; }
@@ -343,6 +345,12 @@ button.compaction-pill:hover { background: var(--hover); color: var(--text); }
 .setup button.pick:not(:disabled):hover, .schedule-form button.pick:not(:disabled):hover { border-color: var(--muted); background: var(--hover); }
 .setup label.pick:focus-within, .schedule-form label.pick:focus-within { border-color: var(--accent); }
 .setup-chat:empty { padding: 0; }
+.setup-key.top { align-self: start; }
+.clone-folder { flex: 1; }
+.clone-folder input { flex: 1; min-width: 0; }
+.clone-files { display: grid; gap: 6px; min-width: 0; font-size: 12.5px; }
+.clone-files ul { display: grid; gap: 2px; max-height: 132px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.clone-files label { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .new-session-foot { display: flex; flex-direction: column; min-height: 0; padding: 8px var(--chat-pad) 18px; }
 .new-session-card { container-type: inline-size; display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: 0 2px 12px var(--shadow); }
 .new-session-card:has(.composer:focus-within) { border-color: var(--accent); }
@@ -759,6 +767,7 @@ button.preview::after { content: ''; position: absolute; inset: 0; border-radius
 .comment-chip button.chip-edit { cursor: pointer; }
 .comment-chip button.chip-edit:hover .note, .comment-chip button.chip-edit[aria-expanded="true"] .note { text-decoration: underline; }
 .comment-chip .what { flex: 0 0 auto; max-width: 60%; }
+.comment-chip .what:last-child { flex-shrink: 1; max-width: none; }
 .comment-chip .note { flex: 1 1 auto; min-width: 0; color: var(--text); }
 .composer-menu { margin: 6px 6px 0; max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; border-bottom: 1px solid var(--line); padding: 2px 0 6px; }
 .composer-menu [role="option"] { flex-shrink: 0; display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; line-height: 1.4; white-space: nowrap; overflow: hidden; }

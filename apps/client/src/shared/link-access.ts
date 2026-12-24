@@ -56,6 +56,10 @@ const COMMAND_ACCESS = {
   'browser.reload': 'unavailable',
   'browser.control': 'unavailable',
   'browser.scroll': 'unavailable',
+  'browser.pointAt': 'unavailable',
+  'browser.pick': 'unavailable',
+  'browser.answer': 'unavailable',
+  'browser.resize': 'unavailable',
   'browser.place': 'unavailable',
   'browser.still': 'unavailable',
   'browser.clearData': 'unavailable',
@@ -200,6 +204,14 @@ const TOPIC_ACCESS = {
 export type CommandsWith<A extends LinkAccess> = { [C in CommandName]: (typeof COMMAND_ACCESS)[C] extends A ? C : never }[CommandName];
 
 export type TopicsWith<A extends LinkAccess> = { [T in TopicName]: (typeof TOPIC_ACCESS)[T] extends A ? T : never }[TopicName];
+
+export function knowsCommand(command: string): boolean {
+  return Object.hasOwn(COMMAND_ACCESS, command);
+}
+
+export function knowsTopic(topic: string): boolean {
+  return Object.hasOwn(TOPIC_ACCESS, topic);
+}
 
 export function commandAccess(command: string): LinkAccess {
   return Object.hasOwn(COMMAND_ACCESS, command) ? COMMAND_ACCESS[command as CommandName] : 'unavailable';

@@ -1,8 +1,8 @@
-import type { Page, PageEngine, PageEvents } from '../../src/main/browser/page';
+import type { Evaluated, Page, PageEngine, PageEvents } from '../../src/main/browser/page';
 import type { ToolItem, TranscriptItem } from '../../src/shared/api';
 import type { PageAction } from '../../src/main/browser/page-action';
 import type { PageFrame } from '../../src/main/browser/page-tree';
-import type { Control, Point, Rect } from '../../src/shared/browser';
+import type { AlertAnswer, Control, PageSize, PickedElement, Point, PointedElement, Rect } from '../../src/shared/browser';
 import { startMain, tempMachine, waitFor, type AcpTurn, type MainHarness } from './harness';
 import { DEFAULT_SESSION_PANELS, withPanelAt, type SessionPanels } from '../../src/shared/panels';
 import { signedIn } from './nested-sessions';
@@ -68,8 +68,43 @@ export class StandInPage implements Page {
     return new Uint8Array([1]);
   }
 
+  sized: PageSize | undefined;
+
   size() {
-    return { width: 800, height: 600 };
+    return this.sized ?? { width: 800, height: 600 };
+  }
+
+  async resize(size: PageSize | undefined): Promise<void> {
+    this.sized = size;
+  }
+
+  readonly ranScripts: string[] = [];
+  onEvaluate: (script: string) => Promise<Evaluated> | Evaluated = () => ({ value: 'undefined' });
+
+  async evaluate(script: string): Promise<Evaluated> {
+    this.ranScripts.push(script);
+    return this.onEvaluate(script);
+  }
+
+  picks: PickedElement | null = null;
+  readonly pickedAt: Point[] = [];
+
+  async pointAt(): Promise<PointedElement | null> {
+    return this.picks && { tag: this.picks.tag, box: { x: 1, y: 2, width: 30, height: 40 } };
+  }
+
+  async pick(at: Point): Promise<PickedElement | null> {
+    this.pickedAt.push(at);
+    return this.picks;
+  }
+
+  readonly answers: AlertAnswer[] = [];
+  onAnswer: (answer: AlertAnswer) => void = () => {};
+
+  async answer(answer: AlertAnswer): Promise<void> {
+    this.answers.push(answer);
+    this.events.alert(undefined);
+    this.onAnswer(answer);
   }
 
   readonly did: PageAction[] = [];

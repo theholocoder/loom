@@ -3,9 +3,9 @@ import type { Commands, LoomApi, Project } from '../../shared/api';
 import type { CloneElsewhere, CloneElsewhereParams, CloneElsewhereState, ProjectClone } from '../../shared/clones';
 import { UserError } from '../../shared/errors';
 import { machineOf, machineOfName, nameOnMachine, THIS_MACHINE, type MachineNumber } from '../../shared/machine-ids';
+import { CLONE_FEATURE } from '../../shared/machines';
 import { Topic } from '../topic';
 import type { LinkedLoom, LinkedLooms } from './linked-looms';
-import { CLONE_FEATURE } from './link-messages';
 import { checkOwnAttachments } from './send-attachments';
 
 export type CloneCommand = Extract<keyof Commands, `clones.${string}`>;
@@ -81,21 +81,21 @@ export class ClonesElsewhere {
 
   private begin(job: Job): void {
     const { stopping } = job;
-    const cloned = job.state.state === 'failed' ? job.state.projectId : undefined;
-    this.show(job, cloned === undefined ? { state: 'cloning', phase: 'preparing' } : { state: 'starting', projectId: cloned });
+    const cloned = job.state.state === 'failed' ? job.state.clonedAs : undefined;
+    this.show(job, cloned === undefined ? { state: 'cloning', phase: 'preparing' } : { state: 'starting', clonedAs: cloned });
     void this.run(job, cloned, stopping.signal).catch((error: unknown) => {
       if (error instanceof Dismissed) return;
-      this.show(job, { state: 'failed', error: (error as Error).message, ...(job.state.state === 'starting' && { projectId: job.state.projectId }) });
+      this.show(job, { state: 'failed', error: (error as Error).message, ...(job.state.state === 'starting' && { clonedAs: job.state.clonedAs }) });
     });
   }
 
   private async run(job: Job, cloned: number | undefined, signal: AbortSignal): Promise<void> {
     const projectId = cloned ?? (await this.clone(job, signal));
-    this.show(job, { state: 'starting', projectId });
+    this.show(job, { state: 'starting', clonedAs: projectId });
     await this.connected([job.target], signal);
     job.sessionAsked = true;
     const session = await this.api.invoke('sessions.start', { ...job.params.session, projectId }).finally(() => (job.sessionAsked = false));
-    this.show(job, { state: 'started', sessionId: session.id });
+    this.show(job, { state: 'started', sessionId: session.id, clonedAs: projectId });
   }
 
   private async clone(job: Job, signal: AbortSignal): Promise<number> {
@@ -278,9 +278,9 @@ export class ClonesElsewhere {
     this.topic.set([...this.jobs.values()].map((job) => this.shown(job)));
   }
 
-  private shown({ id, params: { projectId, environmentId, path }, state, leftOut, source, target }: Job): CloneElsewhere {
+  private shown({ id, params: { projectId, environmentId, path, session: { prompt } }, state, leftOut, source, target }: Job): CloneElsewhere {
     const away = state.state === 'failed' || state.state === 'started' ? undefined : [target, source].find((machine) => !this.isConnected(machine));
-    return { id, projectId, environmentId, path, ...(leftOut.length > 0 && { leftOut }), ...(away !== undefined && { reconnecting: this.nameOf(away) }), ...state } as CloneElsewhere;
+    return { id, projectId, environmentId, path, prompt, ...(leftOut.length > 0 && { leftOut }), ...(away !== undefined && { reconnecting: this.nameOf(away) }), ...state } as CloneElsewhere;
   }
 }
 

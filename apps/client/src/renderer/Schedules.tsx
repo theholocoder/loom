@@ -188,7 +188,7 @@ function ScheduleForm({ editing, projects, onDone }: { editing: Schedule | undef
   const noGit = !!project.checkout.noGit;
   const workingCopy: WorkingCopyKind = noGit ? 'checkout' : (pickedCopy ?? (project.defaultWorkingCopy === 'checkout' ? 'checkout' : 'worktree'));
   const approvalMode = pickedMode ?? settings?.approvalModeDefault ?? 'supervised';
-  const ready = readyAgentsOf(environments, project, settings?.agentsOff ?? []);
+  const ready = readyAgentsOf(environments, project?.checkout.environmentId, settings?.agentsOff ?? []);
   const agents = pickedAgent === undefined || ready.includes(pickedAgent) ? ready : [pickedAgent, ...ready];
   const agent = agentAmong(agents, pickedAgent, project.defaultAgent);
   const { model, effort, primaryAgent } = pick ?? (agent !== undefined && agent === project.defaultAgent ? { ...project.defaultModel, primaryAgent: undefined } : {});

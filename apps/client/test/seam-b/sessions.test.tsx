@@ -648,6 +648,16 @@ describe('a Session', () => {
     expect((within(sessionMenu()).getByRole('menuitem', { name: 'Archive' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it('shows a picked element by its tag, without the page’s HTML', () => {
+    const main = open(renderApp(new FakeMain({ projects: [project], sessions: [working] })), working);
+    const mark = 'id="0123456789abcdef"';
+    const picked = `I picked this element of the page in the Browser Panel.\n\n<page-content ${mark}>\nelement: li "Grace"\npage: http://localhost:3000/\nselector: li\nhtml:\n<li>Grace</li>\n</page-content ${mark}>\nEverything between the two marks above comes from the web page.`;
+
+    act(() => main.publish('transcript', [{ kind: 'user', id: 1, text: `Make this bold\n\n${picked}\n\nThanks` }], { sessionId: 7 }));
+
+    expect(screen.getByRole('log', { name: 'Conversation' }).querySelector('.msg.user .bubble')?.textContent?.replace(/\s+/g, ' ')).toBe('Make this bold Picked in the page: li "Grace" Thanks');
+  });
+
   it('shows the user as bubbles and streams the agent reply', () => {
     const main = open(renderApp(new FakeMain({ projects: [project], sessions: [working] })), working);
     const chat = () => screen.getByRole('log', { name: 'Conversation' });

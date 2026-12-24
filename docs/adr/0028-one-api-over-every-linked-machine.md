@@ -12,6 +12,10 @@ The main process of the linked Loom does the rest. It merges the lists of every 
 
 A Loom serves its links from its own API, never from the merged one: a machine linked to it reaches its Sessions, and not those of the machines it is linked to. It refuses every command and topic outside `session-machine`.
 
+## Versions
+
+Each Loom says which features it has when it connects, and the interface asks `useMachineHas` before it offers one that came later. When an older Loom gets a command or a topic it has never heard of, it says so, apart from a refusal: the command fails with "Loom on desk is too old for this", the topic stays without a value, and Settings says to update that machine.
+
 ## Transport
 
 The two Looms speak TLS 1.3, from Node, each with a self-signed certificate over a key it made once. They ignore names and authorities, and compare the public key with the one kept when they linked. The one-time code has 80 random bits. Each side proves that it knows the code with an HMAC over both public keys, so a machine in the middle can neither use its own key nor guess the code offline.
@@ -41,7 +45,7 @@ The Loom that owns the new clone runs it, and the Loom the user is looking at le
 - **Ignored files** are read only when git ignores them and the user ticked them, and go through the leading Loom's memory in chunks of 1 MiB. The bridge refuses to write outside the clone, through a link, or in `.git`, and leaves out a file the repository has. A copied file is readable by its owner only. One that the clone wouldn't ignore is added to its `.git/info/exclude`, so that no Session commits it; the clone fails if a `.gitignore` there asks git to track it.
 - **The first prompt is kept in memory** by the leading Loom. If it quits, a clone without files to send still finishes, and its Session doesn't start. Once the Project is added there, the clone is over: dismissing it no longer removes it.
 
-An older Loom without cloning says so through the features of its `hello`, and the user is asked to update it.
+A Loom that can clone lists the feature `clone` in its `hello`, and one that can be updated from here lists `update`. The new Session form doesn't offer to clone on, or from, a machine without the first.
 
 ## Considered options
 

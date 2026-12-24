@@ -1,7 +1,7 @@
 import type { MachineNumber } from './machine-ids';
 import type { LinkMachineParams, MachineInView, Machines } from './machines';
 import type { Appearance } from './appearance';
-import type { BrowserPage, Control, Point, Rect } from './browser';
+import type { AlertAnswer, BrowserPage, Control, PageSize, PickedElement, Point, PointedElement, Rect } from './browser';
 import type { CloneElsewhere, CloneElsewhereParams, CloneFolder, ClonedProject, IgnoredFileChunk, IgnoredFiles, ProjectClone } from './clones';
 import type { DateSettings } from './dates';
 import type { LayoutSettings, PanelArea, PanelDimension, PanelKind, PanelStack, SessionPanels } from './panels';
@@ -159,6 +159,8 @@ export interface EnvironmentStatus {
   lastSeenAt?: number;
   shellEnvironment?: ShellEnvironmentSource;
   agents?: AgentStatus[];
+  agentsOff?: string[];
+  smartNames?: true;
 }
 
 export interface Checkout {
@@ -871,7 +873,15 @@ export interface ConversationComment {
   note: string;
 }
 
-export type MessageComment = DiffComment | ConversationComment;
+export interface ElementComment {
+  element: PickedElement;
+}
+
+export type MessageComment = DiffComment | ConversationComment | ElementComment;
+
+export function isElementComment(comment: MessageComment): comment is ElementComment {
+  return 'element' in comment;
+}
 
 export function isConversationComment(comment: MessageComment): comment is ConversationComment {
   return 'quote' in comment;
@@ -995,6 +1005,7 @@ export interface Settings extends Appearance, DateSettings {
   groupByProject: boolean;
   showEssentials: boolean;
   lastSession?: number;
+  lastMachines: Record<string, MachineNumber>;
   diffView: DiffViewSettings;
   smartNames: SmartNamesSettings;
   notifications: NotificationSettings;
@@ -1489,8 +1500,12 @@ export interface Commands {
   'browser.open': { params: { id: number; address: string }; result: void };
   'browser.reload': { params: { id: number }; result: void };
   'browser.control': { params: { id: number; control: Control }; result: void };
+  'browser.pointAt': { params: { id: number; at: Point }; result: PointedElement | null };
+  'browser.pick': { params: { id: number; at: Point }; result: PickedElement | null };
+  'browser.answer': { params: { id: number; alert: number; answer: AlertAnswer }; result: void };
+  'browser.resize': { params: { id: number; size?: PageSize }; result: void };
   'browser.scroll': { params: { id: number; at: Point; by: Point }; result: void };
-  'browser.place': { params: { id: number; rect?: Rect; visible: boolean; over: boolean }; result: void };
+  'browser.place': { params: { id: number; rect?: Rect; visible: boolean; over?: Rect }; result: void };
   'browser.still': { params: { id: number }; result: Uint8Array | null };
   'browser.clearData': { params: void; result: void };
   'window.showing': { params: { sessionId: number | null }; result: void };

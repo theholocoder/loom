@@ -2,6 +2,7 @@ import { withoutUndefined } from '../../shared/objects';
 import { UserError } from '../../shared/errors';
 import type { AgentPick, Attachment, ExistingBranch, ExistingWorkingCopy, ForgeLink, Issue, MessageComment } from '../../shared/api';
 import { diffCommentBlocks } from './diff-comment-prompt';
+import type { NamedPicture } from './picked-element-prompt';
 
 export type Message = { text: string; attachments?: Attachment[]; userCommands?: number[]; byParent?: true };
 
@@ -13,9 +14,9 @@ export const CONTINUE_AFTER_STOP_PROMPT = 'I stopped you partway. Continue where
 
 export const continueAfterErrorPrompt = (error: string) => `Your last run failed (${error}). Continue where you left off.`;
 
-export function promptText(prompt: string, { attached = false, comments }: { attached?: boolean; comments?: MessageComment[] } = {}): string {
+export function promptText(prompt: string, { attached = false, comments, pictures }: { attached?: boolean; comments?: MessageComment[]; pictures?: NamedPicture[] } = {}): string {
   if (typeof prompt !== 'string') throw new Error('A prompt must be text.');
-  const text = [prompt.trim(), ...diffCommentBlocks(comments)].filter(Boolean).join('\n\n');
+  const text = [prompt.trim(), ...diffCommentBlocks(comments, pictures)].filter(Boolean).join('\n\n');
   if (!text && !attached) throw new UserError('A prompt needs some text.');
   return text;
 }

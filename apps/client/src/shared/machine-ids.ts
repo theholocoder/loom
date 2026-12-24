@@ -2,6 +2,10 @@ export type MachineNumber = number;
 
 export const THIS_MACHINE: MachineNumber = 0;
 
+export function isMachineNumber(value: unknown): value is MachineNumber {
+  return Number.isSafeInteger(value) && (value as number) >= 0;
+}
+
 const IDS_PER_MACHINE = 2 ** 32;
 
 export function idOnMachine(machine: MachineNumber, ownId: number): number {

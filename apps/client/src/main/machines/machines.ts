@@ -128,7 +128,7 @@ export class Machines {
         ...(ended && { codeEnded: ended }),
         ...(this.problem !== undefined && { problem: this.problem }),
       },
-      linked: this.store.all().map((link) => this.reached.get(link.number)?.machine ?? notReached(link)),
+      linked: this.store.all().map((link) => ({ ...(this.reached.get(link.number)?.machine ?? notReached(link)), ...(link.awaited && { notSeenYet: true as const }) })),
     };
   }
 
@@ -236,6 +236,7 @@ export class Machines {
     if (first.type === 'link') return this.linkFrom(caller, first.nonce);
     const link = this.store.access.on ? this.store.allowed(key) : undefined;
     if (first.type !== 'hello' || !link) return wire.sendLast({ type: 'refused', reason: 'not-linked' });
+    if (link.awaited) this.seen(link.number);
     wire.send({ type: 'hello', hello: this.hello() });
     if (loomToUpdate(this.hello().protocol, first.hello.protocol)) {
       this.heard(link.number, first.hello);
@@ -269,7 +270,7 @@ export class Machines {
     const address = accepted.port === undefined ? undefined : machineAddressText({ host: caller.address, port: accepted.port });
     await this.inTurn(async () => {
       if (caller.wire.closed) throw new WireClosed();
-      await this.keepLink(caller.key, accepted.hello, { reachesThis: true, ...(address !== undefined && { address }) });
+      await this.keepLink(caller.key, accepted.hello, { reachesThis: true, awaited: true, ...(address !== undefined && { address }) });
     });
     caller.wire.sendLast({ type: 'linked' });
   }
@@ -322,12 +323,13 @@ export class Machines {
     const answeredInTime = answersWithin(LINKING_WITHIN_MS, dialled, clock);
     try {
       if (key === identity.publicKey) throw new UserError('That is the address of this machine. Type the one of the other machine.');
-      const hello = await linkWithCode(wire, code, { connecting: identity.publicKey, showing: key }, { hello: this.hello(), ...(port !== undefined && { port }) });
+      const { hello, confirmed } = await linkWithCode(wire, code, { connecting: identity.publicKey, showing: key }, { hello: this.hello(), ...(port !== undefined && { port }) });
       await this.inTurn(async () => {
         await this.keepLink(key, hello, { address: machineAddressText(address), ...(port !== undefined && { reachesThis: true }) });
         if (this.accessWhileLinking) await this.store.keepAccess({ on: true });
         this.accessWhileLinking = false;
       });
+      if (!confirmed) throw new UserError(`The connection dropped at the last step. If ${hello.name} doesn't connect below, link it again with a new code.`);
     } catch (error) {
       if (error instanceof WireClosed) throw new UserError('The other machine closed the connection. Show a new code there, and try again.');
       throw error;
@@ -337,7 +339,7 @@ export class Machines {
     }
   }
 
-  private async keepLink(key: PublicKey, hello: Hello, change: { address?: string; reachesThis?: true }): Promise<void> {
+  private async keepLink(key: PublicKey, hello: Hello, change: { address?: string; reachesThis?: true; awaited?: true }): Promise<void> {
     const { number } = await this.store.link(key, hello, change);
     if (change.address !== undefined) await this.reach(number);
     this.publish();
@@ -364,6 +366,14 @@ export class Machines {
     });
     this.reached.set(number, loom);
     loom.start();
+  }
+
+  private seen(number: MachineNumber): void {
+    void this.inTurn(async () => {
+      if (!this.store.find(number)) return;
+      await this.store.change(number, { awaited: 0 });
+      this.publish();
+    }).catch((error: unknown) => console.error('could not keep that a linked machine came:', error));
   }
 
   private heard(number: MachineNumber, { name, app }: Hello): void {
