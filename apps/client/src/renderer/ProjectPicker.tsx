@@ -1,6 +1,7 @@
 import { ChevronDown } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import type { Project } from '../shared/api';
+import { MachineTag } from './machines';
 import { AddProjectLabel, useAddProjectThenPick } from './AddProject';
 import { Popover, stepIndex } from './Popover';
 import { ProjectAvatar } from './ProjectAvatar';
@@ -137,7 +138,10 @@ function ProjectOptions({ projects, highlightedId, onPick, onClose }: ProjectCho
           <div key={project.id} {...option(index)}>
             <ProjectAvatar project={project} size={24} />
             <span className="picker-text">
-              <b className="picker-name ellipsis">{project.name}</b>
+              <span className="row">
+                <b className="picker-name ellipsis">{project.name}</b>
+                <MachineTag id={project.id} />
+              </span>
               <span className="picker-path tech muted ellipsis" title={project.checkout.path}>
                 {project.checkout.path}
               </span>

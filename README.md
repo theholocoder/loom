@@ -180,6 +180,10 @@ just dev            # build the bridge and start Loom
 3. Start a Session (`Ctrl N`): choose the Project, type what you want done, and send.
 4. Carry on with something else. The Session shows up in the Inbox when it needs you.
 
+### Several machines
+
+To run Sessions on another of your machines, see [Use several machines](docs/linked-machines.md).
+
 ### Keyboard shortcuts
 
 | Shortcut | Action |

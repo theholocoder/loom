@@ -217,6 +217,7 @@ describe("usage from OpenCode's own records", () => {
     db.prepare('alter table projects drop column worktree_script').run();
     db.prepare('alter table sessions drop column auto_merge').run();
     db.prepare('drop table leftover_auto_merges').run();
+    db.prepare('drop table machine_links').run();
     db.prepare('alter table sessions drop column schedule_id').run();
     db.prepare('drop table schedules').run();
     db.prepare('alter table queued_messages drop column user_commands').run();

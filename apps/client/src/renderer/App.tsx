@@ -52,7 +52,7 @@ import { DatesProvider } from './dates';
 import { CommandPalette, type PaletteAction } from './CommandPalette';
 import { DatabaseProblem } from './DatabaseProblem';
 import { FeedbackDialog } from './Feedback';
-import { inboxCount, inboxOrder, InboxList, isShownInInbox, placedWhereItWas, sidebarOrder, useProjectsWithRemoved, type SidebarCommand } from './Inbox';
+import { inboxCount, inboxOrder, InboxList, isShownInInbox, placedWhereItWas, projectOf, sidebarOrder, useProjectsWithRemoved, type SidebarCommand } from './Inbox';
 import { LeavingSessionProvider, useLeavingSessionStore } from './LeavingSession';
 import { groupKeyOf } from './my-forge-items';
 import { FoldedGroupsProvider, useFoldedGroupsStore } from './ProjectGroup';
@@ -66,18 +66,22 @@ import { Dashboard } from './Dashboard';
 import { couldNotStart, OpenScheduleContext, Schedules } from './Schedules';
 import { Projects, useProjectAdder } from './Projects';
 import { DraftsProvider } from './drafts';
-import { NewSession, SessionView, useForkDraft, useNewSessionDraft, useSetupDraftsCleanup, type NewSessionChoices, type NewSessionRestore, type NewSessionWorkingCopy, type SessionCommand } from './Sessions';
+import { NewSession, SessionView, useCloneDrafts, useForkDraft, useNewSessionDraft, useSetupDraftsCleanup, type NewSessionChoices, type NewSessionRestore, type NewSessionWorkingCopy, type SessionCommand } from './Sessions';
 import type { MessageFork } from './Fork';
 import { RailSessions } from './RailSessions';
 import { useReplaceDraft } from './ReplaceDraft';
 import { awaitsAnswer, canMarkUnread, NewSessionContext } from './SessionMenu';
 import { openable } from './SessionDetails';
+import { CloneView, useClones, useStartedClones } from './Clones';
 import { ContextMenuHost } from './ContextMenu';
-import { GIT_PAGE_ID, Settings } from './Settings';
+import { GIT_PAGE_ID, MACHINES_PAGE_ID, Settings } from './Settings';
 import { useLeftoverNotice } from './LeftoverWorktrees';
 import { useAgentRecoveredToasts } from './AgentRecovery';
 import { useCleanupNotice } from './Archive';
 import { useNestedSessionToasts } from './NestedSessions';
+import { MachinesToUpdate, runsHere, useMachineFilter } from './machines';
+import { useSessionPlaces } from './session-places';
+import { groupIdOf, onePerGroup, sameProject, useShownProjects, type ShownProject } from './shown-projects';
 import { canSnooze, isSnoozed } from './Snooze';
 import { ShortcutHelp } from './ShortcutHelp';
 import { BindingsProvider, isTerminalShortcut, matchesShortcut, shortcutLabel, SHORTCUTS, typingGuard, useBindings, type Bindings, type ShortcutName } from './shortcuts';
@@ -85,12 +89,13 @@ import { sidebarSessionId } from './sidebar-keys';
 import { ToastHost, useToast } from './Toast';
 import { SquashMergesProvider, useSquashMergeStore } from './squash-merges';
 import { Welcome } from './Welcome';
+import { WindowProblem } from './WindowProblem';
 import { AddProjectContext, type AddProject } from './AddProject';
 import { ResizeEdge } from './ResizeEdge';
 import { useInbox, useInboxFold, useWindowSize, WindowLayoutProvider } from './WindowLayout';
 import { toggledInbox, windowLayout } from '../shared/window';
 
-type View = 'session' | 'new-session';
+type View = 'session' | 'new-session' | 'clone';
 
 export function App({ systemLocale }: { systemLocale?: string } = {}) {
   const database = useTopic('database');
@@ -101,7 +106,9 @@ export function App({ systemLocale }: { systemLocale?: string } = {}) {
       <DatesProvider systemLocale={systemLocale}>
         <ToastHost>
           <DraftsProvider>
-            <Workspace />
+            <WindowProblem>
+              <Workspace />
+            </WindowProblem>
           </DraftsProvider>
         </ToastHost>
       </DatesProvider>
@@ -118,6 +125,7 @@ interface OpenPage {
 
 interface NewSessionStart {
   projectId?: number;
+  onItsMachine?: boolean;
   fromIssue?: boolean;
   workingCopy?: NewSessionWorkingCopy;
   restore?: NewSessionRestore;
@@ -149,18 +157,27 @@ function Workspace() {
   const sessionsNow = useRef(sessions);
   sessionsNow.current = sessions;
   useSetupDraftsCleanup(sessions);
-  const loadedProjects = useTopic('projects');
+  const loadedProjects = useShownProjects();
   const projects = loadedProjects ?? [];
+  const places = useSessionPlaces();
   const projectsWithRemoved = useProjectsWithRemoved(projects);
   const settings = useTopic('settings');
   const groupByProject = settings?.groupByProject ?? false;
   const foldedGroups = useFoldedGroupsStore();
+  const machineFilter = useMachineFilter();
   const [selectedId, setSelectedId] = useState<number>();
   const [reopening, setReopening] = useState(true);
+  const [awaitedId, setAwaitedId] = useState<number>();
   if (reopening && loadedSessions && loadedProjects && settings) {
     setReopening(false);
     const last = loadedSessions.find((s) => s.id === settings.lastSession);
     if (last && loadedProjects.some((p) => p.id === last.projectId)) setSelectedId(last.id);
+    else if (settings.lastSession !== undefined && !runsHere({ id: settings.lastSession })) setAwaitedId(settings.lastSession);
+  }
+  if (awaitedId !== undefined) {
+    const awaited = sessions.find((s) => s.id === awaitedId);
+    if (selectedId !== undefined || view !== 'session') setAwaitedId(undefined);
+    else if (awaited) setSelectedId(awaited.id);
   }
   const [replyRequest, setReplyRequest] = useState(0);
   const [turnRequest, setTurnRequest] = useState<{ itemId: number }>();
@@ -190,7 +207,7 @@ function Workspace() {
     setCommand(undefined);
     if (!session) return;
     const now = sessionsNow.current.find((s) => s.id === session.id);
-    if (now && isShownInInbox(now)) foldedGroups.setFolded('inbox', groupKeyOf({ id: session.projectId }), false);
+    if (now && isShownInInbox(now)) foldedGroups.setFolded('inbox', groupKeyOf(projectOf(session.projectId, projectsWithRemoved)), false);
   };
   const select = (session: Session) => {
     replaceSelected(session);
@@ -201,7 +218,7 @@ function Workspace() {
     selectedId,
     shownId: shown?.id,
     find: (id) => sessionsNow.current.find((s) => s.id === id),
-    lists: (when) => sidebarOrder(when === 'before' ? sessionsNow.current.map(placedWhereItWas) : sessionsNow.current, projectsWithRemoved, groupByProject),
+    lists: (when) => sidebarOrder(when === 'before' ? machineFilter.shown(sessionsNow.current).map(placedWhereItWas) : machineFilter.shown(sessionsNow.current), projectsWithRemoved, groupByProject),
     replace: replaceSelected,
     select: (id) => {
       const session = sessionsNow.current.find((s) => s.id === id);
@@ -222,6 +239,30 @@ function Workspace() {
     setView('new-session');
     setPage(undefined);
   };
+  const [cloneId, setCloneId] = useState<string>();
+  const shownClone = useClones().find(({ id }) => id === cloneId);
+  const cloneDrafts = useCloneDrafts();
+  const openClone = (id: string) => {
+    setCloneId(id);
+    setView('clone');
+    setPage(undefined);
+  };
+  useStartedClones(view === 'clone' ? cloneId : undefined, (clone, shown) => {
+    const { sessionId } = clone;
+    cloneDrafts.started(clone);
+    const show = () => {
+      const session = sessionsNow.current.find(({ id }) => id === sessionId);
+      replaceSelected(session);
+      if (!session) setAwaitedId(sessionId);
+      setView('session');
+    };
+    const open = () => {
+      show();
+      setPage(undefined);
+    };
+    if (shown) show();
+    if (!shown || page) toast.show({ message: 'The clone is done, and its Session started.', action: { label: 'Open', run: open }, background: true });
+  });
   const draft = useNewSessionDraft();
   const replacing = useReplaceDraft();
   const draftFork = useForkDraft();
@@ -229,14 +270,14 @@ function Workspace() {
     const { restore, fill } = await draftFork(fork);
     const open = () => {
       fill();
-      openNewSession({ projectId: fork.session.projectId, restore });
+      openNewSession({ projectId: fork.session.projectId, onItsMachine: true, restore });
     };
     if (draft.held()) replacing.ask('Forking this message', open);
     else open();
   };
   const startNewSession = (start: NewSessionStart) => {
     const held = draft.held();
-    if (held && opensOnDraft(start, held.choices)) return openNewSession(start);
+    if (held && opensOnDraft(start, held.choices, projects)) return openNewSession(start);
     const open = () => {
       draft.take();
       if (start.prompt !== undefined && start.restore?.choices) draft.fill(start.prompt, start.restore.choices);
@@ -245,7 +286,7 @@ function Workspace() {
     if (held) replacing.ask('Starting another Session', open);
     else open();
   };
-  const startNewSessionOn = (projectId: number, workingCopy: NewSessionWorkingCopy) => startNewSession({ projectId, workingCopy });
+  const startNewSessionOn = (projectId: number, workingCopy: NewSessionWorkingCopy) => startNewSession({ projectId, onItsMachine: true, workingCopy });
   const currentProject = currentProjectId(selected, sessions, projects);
   const openNewSessionForm = () => {
     if (view === 'new-session') {
@@ -254,7 +295,7 @@ function Workspace() {
     } else openNewSession({ projectId: currentProject });
   };
   const leaveNewSession = () => {
-    setView(newSession.from.view);
+    setView(newSession.from.view === 'clone' && !shownClone ? 'session' : newSession.from.view);
     setPage((open) => open ?? newSession.from.page);
   };
   const putDraftBack = (parts: ReadonlyMap<string, unknown>, inForm: boolean) => {
@@ -285,7 +326,7 @@ function Workspace() {
     );
   };
   const addProject = () => openAddProject();
-  const forgeProjects = projects.filter((p) => p.forge.state === 'available');
+  const forgeProjects = onePerGroup(projects).filter((p) => places.startFrom(p, { forIssue: true }).project.forge.state === 'available');
   const inbox = useInbox();
   const windowSize = useWindowSize();
   const [sideShown, setSideShown] = useState(false);
@@ -297,8 +338,9 @@ function Workspace() {
   const { inboxList, showInbox, railFocus } = useInboxFold(layout.inboxOpen);
   const toggleInbox = () => inbox.setOpen(toggledInbox(layout));
 
-  const waiting = inboxOrder(sessions, projectsWithRemoved, groupByProject);
-  const inInbox = inboxCount(sessions);
+  const inSidebar = machineFilter.shown(sessions);
+  const waiting = inboxOrder(inSidebar, projectsWithRemoved, groupByProject);
+  const inInbox = inboxCount(inSidebar);
   const bindings = useBindings();
   const actions = paletteActions({
     bindings,
@@ -448,6 +490,8 @@ function Workspace() {
                   <span>Search…</span>
                   {bindings.palette && <kbd>{shortcutLabel(bindings.palette)}</kbd>}
                 </button>
+                {machineFilter.select}
+                <MachinesToUpdate onOpen={() => openPage('settings', MACHINES_PAGE_ID)} />
               </div>
             </>
           ) : (
@@ -475,7 +519,7 @@ function Workspace() {
                 <Search />
               </button>
               <RailSessions
-                sessions={sessions}
+                sessions={inSidebar}
                 projectsWithRemoved={projectsWithRemoved}
                 groupByProject={groupByProject}
                 selectedId={behind?.id}
@@ -488,7 +532,7 @@ function Workspace() {
           )}
           <div ref={inboxList} className="side-fold" hidden={!layout.inboxOpen}>
             <InboxList
-              sessions={sessions}
+              sessions={inSidebar}
               projectsWithRemoved={projectsWithRemoved}
               groupByProject={groupByProject}
               selectedId={behind?.id}
@@ -496,6 +540,8 @@ function Workspace() {
               newSessionShown={view === 'new-session' && !page}
               onOpenNewSessionDraft={() => openNewSession({ projectId: currentProject })}
               onDiscardNewSessionDraft={discardNewSessionDraft}
+              shownCloneId={view === 'clone' && !page ? cloneId : undefined}
+              onOpenClone={openClone}
               command={layout.inboxOpen ? sidebarCommand : undefined}
               onCommandDone={() => setSidebarCommand(undefined)}
             />
@@ -507,13 +553,27 @@ function Workspace() {
           <NewSession
             key={newSession.generation}
             initialProjectId={newSession.projectId}
+            onItsMachine={newSession.onItsMachine}
             pickIssue={newSession.fromIssue}
             initialWorkingCopy={newSession.workingCopy}
             restore={newSession.restore}
             onStarted={select}
+            onCloning={openClone}
             revisits={newSession.revisits}
             onLeave={leaveNewSession}
             onDiscard={discardNewSessionDraft}
+          />
+        ) : view === 'clone' && shownClone ? (
+          <CloneView
+            key={shownClone.id}
+            clone={shownClone}
+            project={projects.find(({ id }) => id === shownClone.projectId)}
+            askBackToForm={(go) => (draft.held() ? replacing.ask('Going back to this prompt', go) : go())}
+            onBackToForm={() => openNewSession({ ...cloneDrafts.takeBack(shownClone), onItsMachine: true })}
+            onLeave={() => {
+              cloneDrafts.discard(shownClone);
+              setView('session');
+            }}
           />
         ) : selected ? (
           <SessionView
@@ -525,7 +585,7 @@ function Workspace() {
             onCommandDone={() => setCommand(undefined)}
             onRetryableChange={setRetryable}
             onOpenSession={select}
-            onBackToForm={(projectId, restore) => openNewSession({ projectId, restore })}
+            onBackToForm={(projectId, restore) => openNewSession({ projectId, onItsMachine: true, restore })}
             onFork={(fork) => void forkMessage(fork)}
           />
         ) : loadedProjects?.length === 0 ? (
@@ -546,7 +606,7 @@ function Workspace() {
         </div>
         {page && (
           <PageWindow page={page.name} onClose={closePage}>
-            {page.name === 'settings' ? <Settings key={page.settingsPage} startAt={page.settingsPage} /> : page.name === 'dashboard' ? <Dashboard onOpenSession={select} /> : page.name === 'schedules' ? <Schedules shownId={page.scheduleId} onOpenSession={select} /> : page.name === 'merge-requests' ? <MyMergeRequests onOpenSession={select} onStartSession={(project, { branch, prompt }) => startNewSession({ projectId: project.id, prompt, restore: { choices: { projectId: project.id, workingCopy: 'existing', existing: { branch: { name: branch, remote: true } } } } })} /> : page.name === 'issues' ? <MyIssues onOpenSession={select} onStartSession={(project, issue) => startNewSession({ projectId: project.id, restore: { choices: { projectId: project.id, issue } } })} /> : <Projects adder={adder} onStartSession={(project) => startNewSession({ projectId: project.id })} />}
+            {page.name === 'settings' ? <Settings key={page.settingsPage} startAt={page.settingsPage} /> : page.name === 'dashboard' ? <Dashboard onOpenSession={select} /> : page.name === 'schedules' ? <Schedules shownId={page.scheduleId} onOpenSession={select} /> : page.name === 'merge-requests' ? <MyMergeRequests onOpenSession={select} onStartSession={(project, { branch, prompt }) => startNewSession({ projectId: project.id, prompt, restore: { choices: { projectId: project.id, workingCopy: 'existing', existing: { branch: { name: branch, remote: true } } } } })} /> : page.name === 'issues' ? <MyIssues onOpenSession={select} onStartSession={(project, issue) => startNewSession({ projectId: project.id, restore: { choices: { projectId: project.id, issue } } })} /> : <Projects adder={adder} onStartSession={(project) => startNewSession({ projectId: project.id, onItsMachine: true })} />}
           </PageWindow>
         )}
         {pickingForIssue && (
@@ -700,14 +760,18 @@ function paletteActions(app: {
   return actions.filter((action): action is PaletteAction => !!action);
 }
 
-function currentProjectId(selected: Session | undefined, sessions: Session[], projects: Project[]): number | undefined {
-  const linked = new Set(projects.map((p) => p.id));
-  if (selected && linked.has(selected.projectId)) return selected.projectId;
-  return sessions.filter((s) => linked.has(s.projectId)).reduce<Session | undefined>((latest, s) => (!latest || s.updatedAt > latest.updatedAt ? s : latest), undefined)?.projectId;
+function currentProjectId(selected: Session | undefined, sessions: Session[], projects: ShownProject[]): number | undefined {
+  const groupIds = new Map(projects.map((p) => [p.id, groupIdOf(p)]));
+  const current = selected && groupIds.get(selected.projectId);
+  if (current !== undefined) return current;
+  const latest = sessions.filter((s) => groupIds.has(s.projectId)).reduce<Session | undefined>((latest, s) => (!latest || s.updatedAt > latest.updatedAt ? s : latest), undefined);
+  return latest && groupIds.get(latest.projectId);
 }
 
-function opensOnDraft({ projectId, fromIssue, workingCopy, restore }: NewSessionStart, choices: NewSessionChoices | undefined): boolean {
-  return !workingCopy && !restore && projectId === choices?.projectId && !(fromIssue && choices?.issue);
+function opensOnDraft({ projectId, onItsMachine, fromIssue, workingCopy, restore }: NewSessionStart, choices: NewSessionChoices | undefined, projects: ShownProject[]): boolean {
+  const named = projects.find((p) => p.id === projectId);
+  const sameProjectAsDraft = projectId === choices?.projectId || (!onItsMachine && !!named && sameProject(named, projects).some((p) => p.id === choices?.projectId));
+  return !workingCopy && !restore && sameProjectAsDraft && !(fromIssue && choices?.issue);
 }
 
 function NewButtons({ onNewSession, onFromIssue, onAddProject }: { onNewSession: () => void; onFromIssue?: (returnFocus: HTMLElement | null) => void; onAddProject: () => void }) {

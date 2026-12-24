@@ -148,6 +148,7 @@ export interface SelectOption<T> {
   description?: string;
   icon?: ReactNode;
   className?: string;
+  disabled?: boolean;
 }
 
 export function Select<T extends string | number>({
@@ -160,6 +161,7 @@ export function Select<T extends string | number>({
   className,
   variant = 'field',
   disabled = false,
+  repicks = false,
   note,
 }: {
   label: string;
@@ -171,6 +173,7 @@ export function Select<T extends string | number>({
   className?: string;
   variant?: 'field' | 'compact';
   disabled?: boolean;
+  repicks?: boolean;
   note?: string;
 }) {
   const id = useId();
@@ -193,13 +196,15 @@ export function Select<T extends string | number>({
               type="button"
               role="option"
               aria-selected={option.value === value}
+              aria-disabled={option.disabled || undefined}
               aria-label={option.description && option.label}
               aria-describedby={[option.description && `${id}-${option.value}`, noteId].filter(Boolean).join(' ') || undefined}
               className={[option.description && 'described', option.className].filter(Boolean).join(' ') || undefined}
               onClick={() => {
+                if (option.disabled) return;
                 setOpen(false);
                 trigger.current?.focus();
-                if (option.value !== value) onChange(option.value);
+                if (repicks || option.value !== value) onChange(option.value);
               }}
             >
               {option.icon}

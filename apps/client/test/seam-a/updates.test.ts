@@ -2,29 +2,8 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { startMain, tempDir, waitFor } from './harness';
-import { UPDATE_CHECK_INTERVAL_MS, updatesItself, type Updater } from '../../src/main/updates';
-
-class StandInUpdater implements Updater {
-  checks: Array<(version: string | null) => void> = [];
-  preReleases: boolean[] = [];
-  installs = 0;
-
-  checkAndDownload(preReleases: boolean): Promise<string | null> {
-    this.preReleases.push(preReleases);
-    return new Promise((resolve, reject) => this.checks.push((version) => (version === 'fail' ? reject(new Error('offline')) : resolve(version))));
-  }
-
-  quitAndInstall(): Promise<void> {
-    this.installs++;
-    return Promise.resolve();
-  }
-
-  answer(version: string | null): void {
-    const check = this.checks.shift();
-    if (!check) throw new Error('no check is going');
-    check(version);
-  }
-}
+import { StandInUpdater } from './stand-in-updater';
+import { UPDATE_CHECK_INTERVAL_MS, updatesItself, whyNoUpdates } from '../../src/main/updates';
 
 describe('Loom updates itself', () => {
   it.each([
@@ -38,6 +17,14 @@ describe('Loom updates itself', () => {
   ] as const)('in %s: %s', (_, updates, build) => {
     expect(updatesItself(build)).toBe(updates);
   });
+});
+
+it.each([
+  ['development', { packaged: false, platform: 'darwin', env: {} }],
+  ['macos', { packaged: true, platform: 'darwin', env: {} }],
+  ['package', { packaged: true, platform: 'linux', env: {} }],
+] as const)('a Loom that does not update itself says why: %s', (why, build) => {
+  expect(whyNoUpdates(build)).toBe(why);
 });
 
 describe('updates', () => {
@@ -98,10 +85,10 @@ describe('updates', () => {
     updater.answer('1.2.0');
     await waitFor(main.api, 'update', (u) => u.state === 'ready');
     main.clock.advance(UPDATE_CHECK_INTERVAL_MS * 3);
-    expect(updater.installs).toBe(0);
+    expect(updater.installs).toEqual([]);
 
     await main.api.invoke('update.restart');
-    expect(updater.installs).toBe(1);
+    expect(updater.installs).toEqual([{ agreed: false }]);
   });
 
   it('are still looked for while the database is damaged', async () => {
@@ -151,7 +138,7 @@ describe('updates', () => {
       await Promise.resolve();
       expect(await main.api.invoke('update.status')).toEqual({ state: 'ready', version: '1.2.0-beta.1' });
       await main.api.invoke('update.restart');
-      expect(updater.installs).toBe(1);
+      expect(updater.installs).toEqual([{ agreed: false }]);
     });
 
     it.each([null, 'fail'])('are looked for right after a check already going when the setting is turned on (it ends with %s)', async (answer) => {

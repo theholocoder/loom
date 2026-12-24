@@ -1,5 +1,8 @@
+import type { MachineNumber } from './machine-ids';
+import type { LinkMachineParams, MachineInView, Machines } from './machines';
 import type { Appearance } from './appearance';
 import type { AlertAnswer, BrowserPage, Control, PageSize, PickedElement, Point, PointedElement, Rect } from './browser';
+import type { CloneElsewhere, CloneElsewhereParams, CloneFolder, ClonedProject, IgnoredFileChunk, IgnoredFiles, ProjectClone } from './clones';
 import type { DateSettings } from './dates';
 import type { LayoutSettings, PanelArea, PanelDimension, PanelKind, PanelStack, SessionPanels } from './panels';
 import type { ProjectColor } from './projects';
@@ -156,6 +159,8 @@ export interface EnvironmentStatus {
   lastSeenAt?: number;
   shellEnvironment?: ShellEnvironmentSource;
   agents?: AgentStatus[];
+  agentsOff?: string[];
+  smartNames?: true;
 }
 
 export interface Checkout {
@@ -982,6 +987,7 @@ export interface FileDiff {
 
 export interface Settings extends Appearance, DateSettings {
   worktreeRoot: string;
+  projectsRoot: string;
   editorCommand: string;
   terminalCommand: string;
   diffCollapsedPatterns: string[];
@@ -999,6 +1005,7 @@ export interface Settings extends Appearance, DateSettings {
   groupByProject: boolean;
   showEssentials: boolean;
   lastSession?: number;
+  lastMachines: Record<string, MachineNumber>;
   diffView: DiffViewSettings;
   smartNames: SmartNamesSettings;
   notifications: NotificationSettings;
@@ -1450,6 +1457,14 @@ export interface Commands {
   'projects.list': { params: void; result: Project[] };
   'projects.link': { params: { path: string; environmentId?: string; restore?: number }; result: Project };
   'projects.restorable': { params: { path: string; environmentId?: string }; result: RestorableProject | null };
+  'projects.cloneSource': { params: { id: number }; result: { url: string } };
+  'projects.ignoredFiles': { params: { id: number; folder?: string }; result: IgnoredFiles };
+  'projects.readIgnoredFile': { params: { id: number; path: string; offset: number }; result: IgnoredFileChunk };
+  'projects.cloneFolder': { params: { environmentId: string; url: string; path?: string }; result: CloneFolder };
+  'projects.clone': { params: { id: string; environmentId: string; url: string; path: string; project: ClonedProject; awaitsFiles: boolean }; result: void };
+  'projects.writeClonedFile': { params: { id: string; path: string; offset: number; data: Uint8Array; executable?: boolean }; result: { written: boolean } };
+  'projects.finishClone': { params: { id: string }; result: void };
+  'projects.cancelClone': { params: { id: string }; result: void };
   'projects.remove': { params: { id: number; discard?: boolean }; result: RemoveProjectResult };
   'projects.setBranchPrefix': { params: { id: number; branchPrefix: string }; result: Project };
   'projects.edit': { params: ProjectEdit; result: Project };
@@ -1495,7 +1510,7 @@ export interface Commands {
   'browser.clearData': { params: void; result: void };
   'window.showing': { params: { sessionId: number | null }; result: void };
   'sessions.list': { params: void; result: Session[] };
-  'sessions.searchConversations': { params: { words: string[] }; result: ConversationMatch[] };
+  'sessions.searchConversations': { params: { words: string[]; machine?: MachineNumber }; result: ConversationMatch[] };
   'sessions.create': {
     params: {
       projectId: number;
@@ -1518,6 +1533,7 @@ export interface Commands {
   'sessions.send': { params: { id: number; prompt: string; attachments?: NewAttachment[]; comments?: MessageComment[]; startFresh?: boolean }; result: SendResult };
   'sessions.page': { params: { id: number; itemId: number; key: string }; result: string };
   'sessions.pageSource': { params: { id: number; itemId: number }; result: string };
+  'attachments.upload': { params: { path?: string; offset: number; data: Uint8Array }; result: { path: string } };
   'sessions.attachment': { params: { id: number } & Pick<Attachment, 'name' | 'hash'>; result: Uint8Array };
   'sessions.attachmentPath': { params: { id: number } & Pick<Attachment, 'name' | 'hash'>; result: string };
   'sessions.agentImage': { params: { id: number; itemId: number; index: number }; result: Uint8Array };
@@ -1597,6 +1613,18 @@ export interface Commands {
   'schedules.setPaused': { params: { id: number; paused: boolean }; result: void };
   'schedules.runNow': { params: { id: number }; result: Session };
   'schedules.delete': { params: { id: number }; result: void };
+  'machines.setAccess': { params: { on: boolean }; result: void };
+  'machines.setPort': { params: { port: number }; result: void };
+  'machines.renameThis': { params: { name: string }; result: string };
+  'machines.newCode': { params: void; result: void };
+  'machines.link': { params: LinkMachineParams; result: void };
+  'machines.rename': { params: { number: MachineNumber; name: string }; result: string };
+  'machines.setAddress': { params: { number: MachineNumber; address: string }; result: string };
+  'machines.update': { params: { number: MachineNumber; working: number }; result: void };
+  'clones.start': { params: CloneElsewhereParams; result: { id: string } };
+  'clones.retry': { params: { id: string }; result: void };
+  'clones.dismiss': { params: { id: string }; result: void };
+  'machines.remove': { params: { number: MachineNumber }; result: void };
   'worktrees.removeLeftover': { params: { projectId: number; path: string; discard?: boolean }; result: RemoveLeftoverResult };
 }
 
@@ -1628,6 +1656,10 @@ export interface Topics {
   cleanupNotice: CleanupNotice | null;
   nestedSessionAction: NestedSessionAction | null;
   agentRecovered: AgentRecovery | null;
+  machines: Machines;
+  machinesInView: MachineInView[];
+  projectClone: ProjectClone;
+  clones: CloneElsewhere[];
 }
 
 export interface AgentRun {
@@ -1662,6 +1694,7 @@ export interface TopicParams {
   terminalOutput: { id: number };
   browserPage: { sessionId: number };
   servers: { sessionId: number };
+  projectClone: { id: string };
   subagents: { sessionId: number };
   agentCommands: { sessionId: number };
   subagentTranscript: { sessionId: number; subagentId: string };

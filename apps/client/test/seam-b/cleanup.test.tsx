@@ -274,7 +274,7 @@ describe('Settings: Git', () => {
     expect(toast.getByText('Loom found 2 leftover worktrees that no Session works in.')).toBeTruthy();
     fireEvent.click(toast.getByRole('button', { name: 'Review' }));
 
-    expect(cardTitles()).toEqual(['Worktrees', 'Branches', 'Leftover worktrees']);
+    expect(cardTitles()).toEqual(['Worktrees', 'Clones', 'Branches', 'Leftover worktrees']);
     expect(screen.queryByRole('group', { name: 'What was done' })).toBeNull();
   });
 });

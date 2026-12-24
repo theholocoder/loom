@@ -5,6 +5,7 @@ import { checkTrueOrFalse } from './checks';
 import { splitCommandLine } from './command-line';
 import { DEFAULT_DATE_SETTINGS, isDateFormat, isHourCycle } from './dates';
 import { UserError } from './errors';
+import { isMachineNumber, type MachineNumber } from './machine-ids';
 import { checkDelegationInstructions } from './nested-sessions';
 import { clampPanelSize, DEFAULT_LAYOUT, isPanelArea, isPanelDimension, isPanelKind, isPanelStack, readLayout, withPanelPlace } from './panels';
 import { DEFAULT_KEYBINDINGS, readKeybindings, remap } from './shortcuts';
@@ -28,6 +29,7 @@ type Check<V> = (value: unknown, context: SettingsContext) => V;
 
 const SETTINGS = {
   worktreeRoot: checked('~/loom/worktrees', (root) => checkWorktreeRoot(text(root, 'The worktree root'))),
+  projectsRoot: checked('~/loom/projects', (root) => checkRootedPath(text(root, 'The projects folder'), 'the projects folder')),
   editorCommand: checked('code', (editorCommand) => {
     const command = checkCommand(text(editorCommand, 'The editor command'));
     if (!command) throw new UserError('The editor command is empty: Loom needs it to open the editor.');
@@ -64,6 +66,14 @@ const SETTINGS = {
   groupByProject: checked(false, trueOrFalse('Whether lists are grouped by Project')),
   showEssentials: checked(true, trueOrFalse('Whether Essentials is shown')),
   lastSession: { default: undefined, read: (stored) => (Number.isSafeInteger(stored) ? (stored as number) : undefined) },
+  lastMachines: {
+    default: {},
+    read: (stored) => (isObject(stored) ? Object.fromEntries(Object.entries(stored).filter((entry): entry is [string, MachineNumber] => isMachineNumber(entry[1]))) : {}),
+    change: (change: Record<string, MachineNumber>, current) => {
+      if (!isObject(change) || !Object.values(change).every(isMachineNumber)) throw new Error('The machines last used must be numbers of machines.');
+      return { ...current, ...change };
+    },
+  } satisfies ChangeableSetting<Record<string, MachineNumber>>,
   keybindings: { default: DEFAULT_KEYBINDINGS, read: readKeybindings },
   diffView: whole(DEFAULT_DIFF_VIEW, eachPart(DEFAULT_DIFF_VIEW, trueOrFalse("Each part of the Changes view's layout"))),
   smartNames: checked(DEFAULT_SMART_NAMES, helperModel({ what: 'Smart names', does: 'names new Sessions' })),
@@ -345,7 +355,7 @@ function checkCommand(command: string): string {
   return command.trim();
 }
 
-function checkRootedPath(path: string, what: string): string {
+export function checkRootedPath(path: string, what: string): string {
   const trimmed = path.trim();
   if (!isAbsolute(trimmed) && trimmed !== '~' && !/^~[/\\]/.test(trimmed)) {
     throw new UserError(`"${path}" can't be ${what}: it must be an absolute path or start with ~`);

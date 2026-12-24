@@ -10,6 +10,8 @@ interface KeptScreen {
   stop: () => void;
 }
 
+const START_AGAIN = new TextEncoder().encode('\x1bc');
+
 const keptScreens = new WeakMap<LoomApi, Map<number, KeptScreen>>();
 const watchedSessions = new WeakMap<LoomApi, Map<number, () => void>>();
 
@@ -37,9 +39,15 @@ export function terminalScreen(api: LoomApi, terminal: TerminalInfo): TerminalSc
     openLink: (url) => void api.invoke('links.open', { url }).catch((error: unknown) => console.error('could not open the link:', error)),
   });
   screen.onInput((data) => void api.invoke('terminals.write', { id, data }).catch(() => {}));
+  let replayed = false;
   const stop = api.subscribe(
     'terminalOutput',
     ({ data, replay }) => {
+      if (replay && replayed) {
+        screen.write(START_AGAIN, () => {});
+        fitAgain(api, id);
+      }
+      replayed ||= !!replay;
       if (!data.length) return;
       const bytes = data.length;
       screen.write(data, () => {
@@ -51,6 +59,12 @@ export function terminalScreen(api: LoomApi, terminal: TerminalInfo): TerminalSc
   screens.set(id, { screen, sessionId, stop });
   watch(api, sessionId);
   return screen;
+}
+
+function fitAgain(api: LoomApi, id: number): void {
+  const entry = keptScreens.get(api)?.get(id);
+  if (entry) entry.size = undefined;
+  fitTerminal(api, id);
 }
 
 export function fitTerminal(api: LoomApi, id: number): void {

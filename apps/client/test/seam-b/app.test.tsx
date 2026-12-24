@@ -78,6 +78,18 @@ describe('Settings: worktrees', () => {
     await waitFor(() => expect(main.invoked.filter((i) => i.command === 'settings.set')).toEqual([{ command: 'settings.set', params: { worktreeRoot: '/srv/worktrees' } }]));
   });
 
+  it('keeps the folder new clones go to, ~/loom/projects by default', async () => {
+    const main = new FakeMain();
+    openSettings(main);
+    const input = screen.getByRole('textbox', { name: 'Projects folder' }) as HTMLInputElement;
+    expect(input.value).toBe('~/loom/projects');
+
+    fireEvent.change(input, { target: { value: '~/code' } });
+    fireEvent.blur(input);
+
+    await waitFor(() => expect(main.calls('settings.set')).toEqual([{ projectsRoot: '~/code' }]));
+  });
+
   it('says why a worktree root was refused', async () => {
     const input = openSettings(
       new FakeMain({}, {
@@ -999,7 +1011,7 @@ describe('Settings: sections, search and feedback', () => {
   it('gives each section a page of its own, listed beside it, the first one shown', () => {
     openSettings();
 
-    expect(sectionNames()).toEqual(['Essentials', 'Sessions', 'Appearance', 'Dates and times', 'Agents', 'Notifications', 'Approvals', 'Git', 'Editor and terminal', 'Changes', 'Keybindings', 'Model prices', 'Environments', 'Updates', 'Experimental']);
+    expect(sectionNames()).toEqual(['Essentials', 'Sessions', 'Appearance', 'Dates and times', 'Agents', 'Notifications', 'Approvals', 'Git', 'Editor and terminal', 'Changes', 'Keybindings', 'Model prices', 'Environments', 'Machines', 'Updates', 'Experimental']);
     expect(pageHeadings()).toEqual(['New Sessions', 'Approvals', 'Agents', 'Git', 'Keybindings']);
     expect(currentPage()).toEqual(['Essentials']);
     expect(screen.queryByRole('textbox', { name: 'Worktree root' })).toBeNull();
@@ -1055,7 +1067,7 @@ describe('Settings: sections, search and feedback', () => {
     expect(screen.getByText(/No setting matches “nothing like this”/)).toBeTruthy();
 
     fireEvent.keyDown(screen.getByRole('searchbox', { name: 'Search settings' }), { key: 'Escape' });
-    expect(sections()).toHaveLength(15);
+    expect(sections()).toHaveLength(16);
   });
 
   it('says Saved once main kept a change', async () => {

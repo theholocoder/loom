@@ -34,9 +34,9 @@ export function useCheckoutModels(projectId: number | undefined, agent?: string)
 
 const NO_PRIMARY_AGENTS: PrimaryAgent[] = [];
 
-export function useCheckoutPrimaryAgents(projectId: number | undefined, agent?: string): { offered: PrimaryAgent[]; refresh: () => void } {
+export function useCheckoutPrimaryAgents(projectId: number | undefined, agent?: string): { listed: Loaded<PrimaryAgent[]>; offered: PrimaryAgent[]; refresh: () => void } {
   const { listed, refresh } = useCheckoutListing(askPrimaryAgents, projectId, agent);
-  return { offered: listed && 'value' in listed ? listed.value : NO_PRIMARY_AGENTS, refresh };
+  return { listed, offered: listed && 'value' in listed ? listed.value : NO_PRIMARY_AGENTS, refresh };
 }
 
 export function useSessionPrimaryAgents({ agent, agentConfig }: Pick<Session, 'agent' | 'agentConfig'>, projectId: number | undefined): { offered: PrimaryAgent[]; refresh: () => void } {

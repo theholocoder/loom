@@ -4,6 +4,7 @@ import { app, BrowserWindow, dialog, Menu, nativeTheme, Notification, shell } fr
 import type { AppUpdater } from 'electron-updater';
 import { DEFAULT_APPEARANCE, windowLook, type Appearance, type WindowLook } from '../shared/appearance';
 import { BROWSER_OVERLAY } from '../shared/browser';
+import { UserError } from '../shared/errors';
 import { MIN_WINDOW } from '../shared/window';
 import { AVATAR_IMAGE_TYPES } from '../shared/projects';
 import { systemClock } from './clock';
@@ -21,8 +22,9 @@ import { selfTest } from './self-test';
 import { startTelemetry } from './telemetry';
 import { localWrapper, type ReleaseSource, type WrapperRelease } from './agents/claude-agent-acp';
 import type { SqliteDriver } from './storage/sqlite';
-import { updatesItself, type Updater } from './updates';
+import { updatesItself, whyNoUpdates, type Updater } from './updates';
 import type { Session } from '../shared/api';
+import type { CloneElsewhere } from '../shared/clones';
 import { applicationMenu, windowShortcut, type MenuContext, type WindowAction } from './window-menu';
 
 if (process.env.LOOM_USER_DATA_DIR) app.setPath('userData', process.env.LOOM_USER_DATA_DIR);
@@ -31,8 +33,10 @@ let window: BrowserWindow | undefined;
 const menuContext: MenuContext = { platform: process.platform, dev: !app.isPackaged };
 let loom: Loom | undefined;
 let sessions: Session[] = [];
+let clones: CloneElsewhere[] = [];
 let quitConfirmed = false;
 let restartingForUpdate = false;
+const build = { packaged: app.isPackaged, platform: process.platform, env: process.env };
 const browserPages = new ElectronPages();
 const selfTesting = !!process.env.LOOM_SELF_TEST;
 const SELF_TEST_TIMEOUT_MS = 60_000;
@@ -131,7 +135,7 @@ function notify({ title, body, onClick }: DesktopNotification): void {
 }
 
 function quitAsking(): string | null {
-  return quitConfirmed ? null : quitQuestion(sessions);
+  return quitConfirmed ? null : quitQuestion(sessions, clones);
 }
 
 async function askToQuit(message: string): Promise<boolean> {
@@ -151,7 +155,7 @@ async function loadAutoUpdater(): Promise<AppUpdater> {
 }
 
 function releaseUpdater(): Updater | undefined {
-  if (!updatesItself({ packaged: app.isPackaged, platform: process.platform, env: process.env })) return undefined;
+  if (!updatesItself(build)) return undefined;
   let loading: Promise<AppUpdater> | undefined;
   const loaded = () => (loading ??= loadAutoUpdater());
   return {
@@ -163,12 +167,11 @@ function releaseUpdater(): Updater | undefined {
       await result.downloadPromise;
       return result.updateInfo.version;
     },
-    quitAndInstall: async () => {
-      const message = quitAsking();
+    quitAndInstall: async ({ agreed }) => {
+      const message = agreed ? null : quitAsking();
       if (message !== null && !(await askToQuit(message))) return;
       quitConfirmed = true;
       const autoUpdater = await loaded();
-      autoUpdater.on('error', (error) => console.error('Loom could not install its update:', error));
       if (process.platform === 'linux') {
         if (restartingForUpdate) return;
         restartingForUpdate = true;
@@ -183,7 +186,14 @@ function releaseUpdater(): Updater | undefined {
         app.quit();
         return;
       }
-      autoUpdater.quitAndInstall(false, true);
+      await new Promise<never>((_, reject) => {
+        autoUpdater.once('error', (error) => {
+          console.error('Loom could not install its update:', error);
+          quitConfirmed = false;
+          reject(new UserError('Loom could not install its update. Try again.'));
+        });
+        autoUpdater.quitAndInstall(agreed, true);
+      });
     },
   };
 }
@@ -193,7 +203,7 @@ async function runSelfTest(started: Loom): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   try {
     const timeout = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`timed out after ${SELF_TEST_TIMEOUT_MS / 1000} s`)), SELF_TEST_TIMEOUT_MS)));
-    console.log(`Loom ${app.getVersion()} self-test passed: ${await Promise.race([selfTest(started.api), timeout])}`);
+    console.log(`Loom ${app.getVersion()} self-test passed: ${await Promise.race([selfTest(started.ownApi), timeout])}`);
   } catch (error) {
     console.error(`Loom ${app.getVersion()} self-test failed: ${(error as Error).message}`);
     code = 1;
@@ -265,6 +275,7 @@ if (!app.requestSingleInstanceLock()) {
         // The regional format, which on Windows and macOS may differ from the UI language the renderer's Intl takes.
         systemLocale: app.getSystemLocale(),
         updater: releaseUpdater(),
+        noUpdatesBecause: whyNoUpdates(build),
         sqliteDriver: sqliteDriverOverride(),
         claudeWrapper: await claudeWrapperOverride(),
         sendFeedback: telemetry.sendFeedback,
@@ -278,14 +289,14 @@ if (!app.requestSingleInstanceLock()) {
     }
     serveApi(loom.api);
     servePages(loom.api);
-    telemetry.watch(loom.api);
+    telemetry.watch(loom.ownApi);
     if (selfTesting) {
       void runSelfTest(loom);
       return;
     }
     let appearance: Appearance = DEFAULT_APPEARANCE;
     let stopWatching: (() => void)[] | undefined;
-    const api = loom.api;
+    const { api: mergedApi, ownApi: api } = loom;
     const currentLook = () => windowLook(appearance, nativeTheme.shouldUseDarkColors);
     let shown = currentLook();
     const showLook = () => {
@@ -303,6 +314,7 @@ if (!app.requestSingleInstanceLock()) {
           showLook();
         }),
         api.subscribe('sessions', (list) => (sessions = list)),
+        mergedApi.subscribe('clones', (list) => (clones = list)),
       ];
     });
     const win = (window = createWindow(shown));

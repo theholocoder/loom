@@ -15,6 +15,13 @@ describe('quitting', () => {
     expect(quitQuestion([{ status: 'waiting', runningUserCommands: 1 }])).toBe('1 Session is working: quit and stop it?');
   });
 
+  it('counts the clones this Loom still leads, whose first prompt it would lose', () => {
+    expect(quitQuestion([], [{ state: 'cloning' }, { state: 'failed' }, { state: 'started' }])).toBe("1 clone isn't finished: quit and lose its first prompt?");
+    expect(quitQuestion([], [{ state: 'copying' }, { state: 'starting' }])).toBe("2 clones aren't finished: quit and lose their first prompts?");
+    expect(quitQuestion([{ status: 'working' }], [{ state: 'cloning' }])).toBe("1 Session is working and 1 clone isn't finished: quit and stop them?");
+    expect(quitQuestion([], [{ state: 'failed' }])).toBeNull();
+  });
+
   function closing(answer: () => Promise<boolean>, question: string | null = '1 Session is working: quit and stop it?') {
     const asked: string[] = [];
     let quits = 0;
@@ -52,6 +59,17 @@ describe('quitting', () => {
     expect(window.quits()).toBe(0);
     expect(window.close()).toBe(true);
     expect(window.asked).toHaveLength(2);
+  });
+
+  it('closes at once when Loom is agreed to restart while the question is still open', () => {
+    let question: string | null = '1 Session is working: quit and stop it?';
+    const onClose = guardQuit({ question: () => question, confirm: () => new Promise<boolean>(() => {}), quit: () => {} });
+    const prevented: boolean[] = [];
+    const close = () => onClose({ preventDefault: () => prevented.push(true) });
+    close();
+    question = null;
+    close();
+    expect(prevented).toEqual([true]);
   });
 
   it('asks once when the window is closed again while it is asking', () => {

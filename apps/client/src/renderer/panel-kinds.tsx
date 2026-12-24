@@ -10,6 +10,7 @@ import { NestedSessionsIcon, nestedSessions } from './NestedSessions';
 import { NestedSessionsPanel } from './NestedSessionsPanel';
 import { countText } from '../shared/counted';
 import { mergeRequestCanReview, MergeRequestPanel } from './MergeRequestPanel';
+import { runsHere } from './machines';
 import { SkillsPanel } from './SkillsPanel';
 import { useSessionPanels, type PanelState } from './panel-context';
 import type { PanelsControl } from './Panels';
@@ -103,7 +104,7 @@ export const PANELS: Record<PanelKind, PanelKindView> = {
     ...PANEL_SPECS.browser,
     label: 'Browser',
     icon: Globe,
-    offered: (session, { browserOn }) => browserOn && session.status !== 'archived',
+    offered: (session, { browserOn }) => browserOn && runsHere(session) && session.status !== 'archived',
     render: ({ session }) => <BrowserPanel key={session.id} session={session} />,
   },
   terminal: {

@@ -1,8 +1,11 @@
 import { CircleDot, GitPullRequest, Search, type LucideIcon } from 'lucide-react';
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { mergeRequestRef, type ConversationMatch, type Project, type Session } from '../shared/api';
+import { THIS_MACHINE, type MachineNumber } from '../shared/machine-ids';
+import type { MachineInView } from '../shared/machines';
 import { useApi } from './api';
 import { ProjectRemoved, useRemovedProjectIds } from './Archive';
+import { MachineTag, useMachinesInView, useMachinesToUpdate } from './machines';
 import { stepIndex } from './Popover';
 import { ProjectAvatar } from './ProjectAvatar';
 import { SearchDialog } from './SearchDialog';
@@ -33,10 +36,12 @@ export function CommandPalette({ actions, sessions, projects, onRun, onOpenSessi
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
 
-  const parsed = parseQuery(query);
+  const machines = useMachinesInView();
+  const toUpdate = useMachinesToUpdate();
+  const parsed = parseQuery(query, machines);
   const text = parsed.words.join(' ');
   const shownActions = parsed.filters.length ? [] : actions.filter((action) => action.label.toLowerCase().includes(text));
-  const found = searchSessions(sessions, projects, parsed, useConversationSearch(parsed.words));
+  const found = searchSessions(sessions, projects, machines, parsed, useConversationSearch(parsed.words, machines));
   const removed = useRemovedProjectIds();
   const results = shownActions.length + found.length;
   const highlighted = results ? stepIndex(active, results) : -1;
@@ -121,6 +126,7 @@ export function CommandPalette({ actions, sessions, projects, onRun, onOpenSessi
                 {mergeRequestRef(project?.forge.kind, session.mergeRequest.number)}
               </span>
             )}
+            <MachineTag id={session.id} />
             {project && <span className="muted ellipsis palette-project">{project.name}</span>}
             {!project && removed.has(session.projectId) && <ProjectRemoved />}
           </>,
@@ -156,14 +162,14 @@ export function CommandPalette({ actions, sessions, projects, onRun, onOpenSessi
       onClose={onClose}
     >
       <div className="palette-filters" role="toolbar" aria-label="Filters">
-        {suggestedFilters(projects).map((token) => (
+        {suggestedFilters(projects, machines).map((token) => (
           <button
             key={token}
             type="button"
             className="tech"
             aria-pressed={activeFilters.has(token.toLowerCase())}
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => changeQuery(toggleFilter(query, token))}
+            onClick={() => changeQuery(toggleFilter(query, token, machines))}
           >
             {token}
           </button>
@@ -183,6 +189,12 @@ export function CommandPalette({ actions, sessions, projects, onRun, onOpenSessi
         )}
         {results === 0 && <div className="muted palette-empty">No match.</div>}
       </div>
+      {!sessionsFirst &&
+        toUpdate.map(({ number, text }) => (
+          <div key={number} className="muted palette-empty" role="note">
+            {text}
+          </div>
+        ))}
       <footer className="palette-foot">
         <span>
           <kbd>↑</kbd>
@@ -193,37 +205,49 @@ export function CommandPalette({ actions, sessions, projects, onRun, onOpenSessi
         </span>
         <span>
           filters: <code>is:</code> <code>project:</code> <code>has:</code>
+          {machines.length > 0 && (
+            <>
+              {' '}
+              <code>machine:</code>
+            </>
+          )}
         </span>
       </footer>
     </SearchDialog>
   );
 }
 
-function useConversationSearch(words: string[]): ConversationMatch[] {
+type MatchesByMachine = ReadonlyMap<MachineNumber, ConversationMatch[]>;
+
+const NO_MATCHES: MatchesByMachine = new Map();
+
+function useConversationSearch(words: string[], machines: MachineInView[]): ConversationMatch[] {
   const api = useApi();
-  const [matches, setMatches] = useState<ConversationMatch[]>([]);
+  const [matches, setMatches] = useState(NO_MATCHES);
   const key = words.join(' ');
+  const connected = machines.filter(({ reconnecting }) => !reconnecting).map(({ number }) => number);
   useEffect(() => {
     if (!words.length) {
-      setMatches([]);
+      setMatches(NO_MATCHES);
       return;
     }
     let current = true;
+    const search = (machine: MachineNumber) => {
+      const found = (matched: ConversationMatch[]) => current && setMatches((was) => new Map(was).set(machine, matched));
+      api.invoke('sessions.searchConversations', machine === THIS_MACHINE ? { words } : { words, machine }).then(found, (error: unknown) => {
+        console.error('conversation search failed:', error);
+        found([]);
+      });
+    };
     const timer = setTimeout(() => {
-      api.invoke('sessions.searchConversations', { words }).then(
-        (found) => current && setMatches(found),
-        (error: unknown) => {
-          console.error('conversation search failed:', error);
-          if (current) setMatches([]);
-        },
-      );
+      for (const machine of [THIS_MACHINE, ...connected]) search(machine);
     }, CONVERSATION_SEARCH_DELAY_MS);
     return () => {
       current = false;
       clearTimeout(timer);
     };
-  }, [key]);
-  return matches;
+  }, [key, connected.join()]);
+  return useMemo(() => [...matches.values()].flat(), [matches]);
 }
 
 function Group({ id, label, count, children }: { id: string; label: string; count?: number; children: ReactNode }) {

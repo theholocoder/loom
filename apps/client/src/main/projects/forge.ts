@@ -1,4 +1,5 @@
 import { FORGE_CLI, GLAB_MIN_VERSION, type ForgeKind, type ForgeStatus } from '../../shared/api';
+import { parseRemote, withoutCredentials } from '../../shared/origins';
 import { isOlder, parseVersion } from '../agents/version';
 import { exec, isNotFound, type BridgeCall, type ExecResult } from '../environments/exec';
 import { describeFailure } from '../environments/failures';
@@ -53,7 +54,7 @@ export async function detectForge(call: BridgeCall, checkoutPath: string): Promi
   if (remote.exitCode !== 0) {
     return { state: 'error', error: `git remote get-url origin failed: ${describeFailure('git', remote)}` };
   }
-  const url = remote.stdout.trim();
+  const url = withoutCredentials(remote.stdout.trim());
   const parsed = parseRemote(url);
   if (!parsed) return { state: 'unsupported', remote: url };
   const kind = forgeKind(parsed.host);
@@ -108,30 +109,6 @@ export function authState(output: string, host: string): 'signed-in' | 'signed-o
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-export function parseRemote(url: string): { host: string; repository: string } | undefined {
-  let host: string;
-  let path: string;
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) {
-    let parsed: URL;
-    try {
-      parsed = new URL(url);
-    } catch {
-      return undefined;
-    }
-    if (parsed.protocol === 'file:' || !parsed.hostname) return undefined;
-    host = parsed.hostname;
-    path = decodeURIComponent(parsed.pathname);
-  } else {
-    // scp-like syntax; a one-letter "host" is a Windows drive (C:\code\repo).
-    const scp = /^(?:[^@/]+@)?([^/:]{2,}):(.+)$/.exec(url);
-    if (!scp) return undefined;
-    host = scp[1]!;
-    path = scp[2]!;
-  }
-  const repository = path.replace(/^\/+|\/+$/g, '').replace(/\.git$/, '');
-  return repository ? { host: host.toLowerCase(), repository } : undefined;
 }
 
 function forgeKind(host: string): ForgeKind | undefined {

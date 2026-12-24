@@ -31,7 +31,7 @@ export const HIDDEN_PANELS: SessionPanels = { side: { panels: ['changes'], shown
 
 type Handlers = { [C in CommandName]: (params: Commands[C]['params']) => Commands[C]['result'] | Promise<Commands[C]['result']> };
 
-type PlainTopics = Pick<Topics, 'environments' | 'projects' | 'removedProjects' | 'settings' | 'sessions' | 'database' | 'openSession' | 'update' | 'about' | 'usage' | 'subscriptionLimits' | 'leftoverWorktrees' | 'cleanupNotice' | 'nestedSessionAction' | 'agentRecovered' | 'schedules'>;
+type PlainTopics = Pick<Topics, 'environments' | 'projects' | 'removedProjects' | 'settings' | 'sessions' | 'database' | 'openSession' | 'update' | 'about' | 'usage' | 'subscriptionLimits' | 'leftoverWorktrees' | 'cleanupNotice' | 'nestedSessionAction' | 'agentRecovered' | 'schedules' | 'machines' | 'machinesInView' | 'clones'>;
 
 const EMPTY: { [T in TopicName]: Topics[T] } = {
   environments: [],
@@ -61,6 +61,10 @@ const EMPTY: { [T in TopicName]: Topics[T] } = {
   nestedSessionAction: null,
   agentRecovered: null,
   schedules: [],
+  machines: { access: { on: false, name: 'workstation', port: 24618, addresses: [], code: null }, linked: [] },
+  machinesInView: [],
+  clones: [],
+  projectClone: { state: 'gone' },
 };
 
 export class FakeMain implements LoomApi {
@@ -151,6 +155,9 @@ export class FakeMain implements LoomApi {
       'sessions.skill': () => ({ inCall: true }),
       'sessions.page': () => '',
       'sessions.pageSource': () => '',
+      'attachments.upload': () => {
+        throw new Error('attachments.upload is not scripted');
+      },
       'sessions.attachmentPath': () => {
         throw new Error('sessions.attachmentPath is not scripted');
       },
@@ -269,6 +276,26 @@ export class FakeMain implements LoomApi {
         throw new Error('schedules.runNow is not scripted');
       },
       'schedules.delete': () => {},
+      'machines.setAccess': () => {},
+      'machines.setPort': () => {},
+      'machines.renameThis': ({ name }) => name,
+      'machines.newCode': () => {},
+      'machines.link': () => {},
+      'machines.rename': ({ name }) => name,
+      'machines.setAddress': ({ address }) => address,
+      'machines.remove': () => {},
+      'machines.update': () => {},
+      'clones.start': () => ({ id: 'clone-1' }),
+      'clones.retry': () => {},
+      'clones.dismiss': () => {},
+      'projects.cloneSource': () => ({ url: 'https://github.com/acme/app' }),
+      'projects.ignoredFiles': () => ({ entries: [] }),
+      'projects.readIgnoredFile': () => ({ data: new Uint8Array(), size: 0 }),
+      'projects.cloneFolder': ({ path }) => ({ path: path ?? '/home/dev/loom/projects/app', inUse: false }),
+      'projects.clone': () => {},
+      'projects.writeClonedFile': () => ({ written: true }),
+      'projects.finishClone': () => {},
+      'projects.cancelClone': () => {},
       ...handlers,
     };
   }

@@ -1,7 +1,8 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import type { LoomApi, Project } from '../shared/api';
+import type { LoomApi } from '../shared/api';
 import { avatarText, type ProjectColor } from '../shared/projects';
 import { useApi } from './api';
+import { groupIdOf, type ShownProject } from './shown-projects';
 
 export function projectColor(project: { color: ProjectColor }): string {
   return `var(--proj-${project.color})`;
@@ -11,7 +12,7 @@ export function projectInk(project: { color: ProjectColor }): string {
   return `var(--proj-${project.color}-ink)`;
 }
 
-export function ProjectAvatar({ project, size }: { project: Pick<Project, 'id' | 'name' | 'color' | 'avatar' | 'avatarImage'>; size: number }) {
+export function ProjectAvatar({ project, size }: { project: Pick<ShownProject, 'id' | 'groupId' | 'name' | 'color' | 'avatar' | 'avatarImage'>; size: number }) {
   const image = useAvatarImage(project);
   if (image) return <img className="proj-avatar" aria-hidden alt="" src={image} draggable={false} style={{ width: size, height: size }} />;
   const style: CSSProperties = { width: size, height: size, background: projectColor(project), color: projectInk(project), fontSize: size * 0.38 };
@@ -48,7 +49,8 @@ function imageUrl(api: LoomApi, id: number, version: string): Promise<string | u
   return url;
 }
 
-function useAvatarImage({ id, avatarImage }: Pick<Project, 'id' | 'avatarImage'>): string | undefined {
+function useAvatarImage({ avatarImage, ...project }: Pick<ShownProject, 'id' | 'groupId' | 'avatarImage'>): string | undefined {
+  const id = groupIdOf(project);
   const api = useApi();
   const [shown, setShown] = useState<{ key: string; url?: string }>();
   const key = avatarImage === undefined ? undefined : `${id}:${avatarImage}`;

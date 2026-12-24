@@ -1,16 +1,32 @@
 import { UserError } from '../shared/errors';
 import type { UpdateStatus } from '../shared/api';
+import type { CannotUpdate } from '../shared/machines';
 import type { Clock, TimerHandle } from './clock';
 import { Topic } from './topic';
 
 export const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
-export interface Updater {
-  checkAndDownload(preReleases: boolean): Promise<string | null>;
-  quitAndInstall(): Promise<void>;
+export interface RestartOptions {
+  agreed: boolean;
 }
 
-export function updatesItself({ packaged, platform, env }: { packaged: boolean; platform: NodeJS.Platform; env: NodeJS.ProcessEnv }): boolean {
+export interface Updater {
+  checkAndDownload(preReleases: boolean): Promise<string | null>;
+  quitAndInstall(options: RestartOptions): Promise<void>;
+}
+
+interface Build {
+  packaged: boolean;
+  platform: NodeJS.Platform;
+  env: NodeJS.ProcessEnv;
+}
+
+export function whyNoUpdates({ packaged, platform }: Build): CannotUpdate {
+  if (!packaged) return 'development';
+  return platform === 'darwin' ? 'macos' : 'package';
+}
+
+export function updatesItself({ packaged, platform, env }: Build): boolean {
   if (!packaged || env.LOOM_SELF_TEST || env.LOOM_NO_UPDATES) return false;
   // macOS only installs an update signed with a Developer ID, which Loom's builds are not.
   if (platform === 'darwin') return false;
@@ -19,7 +35,7 @@ export function updatesItself({ packaged, platform, env }: { packaged: boolean; 
 
 export class Updates {
   readonly status: Topic<UpdateStatus>;
-  private checking = false;
+  private checking: Promise<void> | undefined;
   private preReleases = false;
   private timer: TimerHandle | undefined;
   private stopped = false;
@@ -33,7 +49,7 @@ export class Updates {
 
   start(): void {
     if (!this.updater || this.stopped) return;
-    this.check();
+    void this.check();
     this.schedule();
   }
 
@@ -46,31 +62,36 @@ export class Updates {
     if (on === this.preReleases) return;
     this.preReleases = on;
     const started = this.timer !== undefined;
-    if (on && started) this.check();
+    if (on && started) void this.check();
   }
 
-  async restart(): Promise<void> {
+  async look(): Promise<boolean> {
+    await this.checking;
+    if (this.status.value.state === 'none') await this.check();
+    return this.status.value.state === 'ready';
+  }
+
+  async restart(options: RestartOptions = { agreed: false }): Promise<void> {
     if (!this.updater || this.status.value.state !== 'ready') throw new UserError('There is no update downloaded to install.');
-    await this.updater.quitAndInstall();
+    await this.updater.quitAndInstall(options);
   }
 
   private schedule(): void {
     this.timer = this.clock.setTimeout(() => {
       if (this.stopped) return;
-      this.check();
+      void this.check();
       this.schedule();
     }, UPDATE_CHECK_INTERVAL_MS);
   }
 
-  private check(): void {
-    if (this.checking || this.stopped || !this.updater) return;
-    this.checking = true;
+  private check(): Promise<void> {
+    if (this.checking || this.stopped || !this.updater) return this.checking ?? Promise.resolve();
     const { preReleases } = this;
     const ended = () => {
-      this.checking = false;
-      if (this.preReleases && !preReleases) this.check();
+      this.checking = undefined;
+      if (this.preReleases && !preReleases) void this.check();
     };
-    this.updater.checkAndDownload(preReleases).then(
+    this.checking = this.updater.checkAndDownload(preReleases).then(
       (version) => {
         if (version && !this.stopped) this.offer(version);
         ended();
@@ -80,6 +101,7 @@ export class Updates {
         ended();
       },
     );
+    return this.checking;
   }
 
   private offer(version: string): void {

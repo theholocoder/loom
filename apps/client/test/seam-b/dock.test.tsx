@@ -2,6 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
+import { idOnMachine } from '../../src/shared/machine-ids';
+import { TerminalView } from '../../src/renderer/TerminalView';
 import type { Project, Session, TerminalInfo } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
@@ -158,6 +160,20 @@ describe('the dock', () => {
     // What main replays was never held back; 'é' is two bytes.
     expect(main.calls('terminals.ack')).toEqual([{ id: 1, bytes: 6 }]);
     expect(main.calls('terminals.write')).toEqual([{ id: 1, data: 'ls\r' }]);
+  });
+
+  it('starts its screen again when its output is replayed after a reconnection', async () => {
+    const main = renderApp(fakeMain());
+    openSession('Fix login');
+    toggleTerminal();
+    await waitFor(() => expect(screens).toHaveLength(1));
+    const publish = (text: string, replay?: true) => act(() => main.publish('terminalOutput', { data: new TextEncoder().encode(text), ...(replay && { replay }) }, { id: 1 }));
+
+    publish('$ ls', true);
+    publish('$ ls\r\nnotes', true);
+
+    expect(screens[0]!.shown).toBe('$ ls\x1bc$ ls\r\nnotes');
+    expect(main.calls('terminals.resize')).toEqual([{ id: 1, cols: 100, rows: 20 }, { id: 1, cols: 100, rows: 20 }]);
   });
 
   it('opens more terminals as tabs, closes one with its ×, and hides once the last is gone', async () => {
@@ -331,4 +347,17 @@ describe('the dock', () => {
     expect(within(palette).getByRole('option', { name: 'Open in terminal' }).querySelector('kbd')).toBeNull();
     expect(within(palette).getByRole('option', { name: 'Toggle terminal' }).querySelector('kbd')?.textContent).toBe('Ctrl `');
   });
+});
+
+it("says that a linked machine's terminal gets nothing typed while Loom reconnects", () => {
+  const sessionId = idOnMachine(1, 7);
+  const main = new FakeMain({ machinesInView: [{ number: 1, name: 'desk', reconnecting: true }] });
+  render(
+    <ApiProvider api={main}>
+      <TerminalView terminal={{ id: idOnMachine(1, 1), sessionId, title: 'Terminal 1' }} focusPending={false} onFocused={() => {}} />
+    </ApiProvider>,
+  );
+  expect(screen.getByRole('status').textContent).toBe("Reconnecting to desk. What you type here isn't sent.");
+  act(() => main.publish('machinesInView', [{ number: 1, name: 'desk', reconnecting: false }]));
+  expect(screen.queryByRole('status')).toBeNull();
 });

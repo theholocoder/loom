@@ -10,6 +10,7 @@ import { groupsOf, itemKey, projectOf, type ForgeItem } from './my-forge-items';
 import { Popover, Select } from './Popover';
 import { NoProjectAvatar, ProjectAvatar } from './ProjectAvatar';
 import { ProjectGroup, type GroupedScreen } from './ProjectGroup';
+import { useShownProjects } from './shown-projects';
 
 export interface MyForgeListing<T extends ForgeItem> {
   accounts: ForgeAccount[];
@@ -47,7 +48,7 @@ export function MyForgeList<T extends ForgeItem>({
   const [selectedKey, setSelectedKey] = useState<string>();
   const refresh = () => setGeneration((n) => n + 1);
   const { value: listed, loading, error } = useRead(load, [generation]);
-  const projects = useTopic('projects') ?? [];
+  const projects = useShownProjects() ?? [];
   const groupByProject = useTopic('settings')?.groupByProject ?? false;
   const items = listed ? shown(listed.items, search) : [];
   const selected = listed?.items.find((item) => itemKey(item) === selectedKey);

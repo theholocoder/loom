@@ -2,6 +2,7 @@ import { FileText, Image } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isImage, previewKind, type AgentAttachment, type Attachment, type PreviewKind } from '../shared/api';
 import { useApi } from './api';
+import { useMachineRunning } from './machines';
 import { AttachmentViewer, type PreviewContent, type ViewedAttachment } from './AttachmentViewer';
 
 const TEXT_PREVIEW_CHARACTERS = 600;
@@ -108,26 +109,32 @@ function ShownInline({ source, shown }: { source: ImageSource; shown: ShownImage
   );
 }
 
-function useShownContent({ sessionId, running }: ImageSource, { itemId, index, image }: ShownImage): AttachmentContent {
-  const api = useApi();
-  const readable = image.kept || running;
-  const [content, setContent] = useState<AttachmentContent>('loading');
+function useContent({ sessionId, file, mimeType, missing, failed, read }: { sessionId: number; file: string; mimeType: string; missing?: AttachmentContent; failed: AttachmentContent; read: () => Promise<Uint8Array> }): AttachmentContent {
+  const reconnecting = !!useMachineRunning(sessionId)?.reconnecting;
+  const key = `${sessionId}:${file}:${mimeType}`;
+  const [loaded, setLoaded] = useState<{ key: string; content: AttachmentContent }>();
+  const shown = loaded?.key === key ? loaded.content : 'loading';
+  const settled = missing !== undefined || shown instanceof Blob;
   useEffect(() => {
-    if (!readable) {
-      setContent('stopped');
-      return;
-    }
+    if (settled || reconnecting) return;
     let current = true;
-    setContent('loading');
-    api.invoke('sessions.agentImage', { id: sessionId, itemId, index }).then(
-      (data) => current && setContent(new Blob([new Uint8Array(data)], { type: image.mimeType })),
-      () => current && setContent('gone'),
+    setLoaded({ key, content: 'loading' });
+    read().then(
+      (data) => current && setLoaded({ key, content: new Blob([new Uint8Array(data)], { type: mimeType }) }),
+      () => current && setLoaded({ key, content: failed }),
     );
     return () => {
       current = false;
     };
-  }, [api, readable, sessionId, itemId, index, image.mimeType]);
-  return content;
+  }, [key, settled, reconnecting]);
+  if (missing !== undefined) return missing;
+  return reconnecting && !settled ? 'loading' : shown;
+}
+
+function useShownContent({ sessionId, running }: ImageSource, { itemId, index, image }: ShownImage): AttachmentContent {
+  const api = useApi();
+  const missing = image.kept || running ? undefined : 'stopped';
+  return useContent({ sessionId, file: `${itemId}:${index}`, mimeType: image.mimeType, missing, failed: 'gone', read: () => api.invoke('sessions.agentImage', { id: sessionId, itemId, index }) });
 }
 
 export function AttachmentList({ sessionId, attachments, label = 'Attachments' }: { sessionId: number; attachments: Attachment[]; label?: string }) {
@@ -153,20 +160,8 @@ function SentAttachment({ id, sessionId, attachment }: { id: string; sessionId: 
 
 function useSentContent(sessionId: number, { name, mimeType, size, hash }: Attachment): AttachmentContent {
   const api = useApi();
-  const previewable = previewKind({ name, mimeType, size }) !== undefined;
-  const [content, setContent] = useState<AttachmentContent>(previewable ? 'loading' : 'unavailable');
-  useEffect(() => {
-    if (!previewable) return;
-    let current = true;
-    api.invoke('sessions.attachment', { id: sessionId, name, hash }).then(
-      (data) => current && setContent(new Blob([new Uint8Array(data)], { type: mimeType })),
-      () => current && setContent('unavailable'),
-    );
-    return () => {
-      current = false;
-    };
-  }, [api, previewable, sessionId, name, mimeType, hash]);
-  return content;
+  const missing = previewKind({ name, mimeType, size }) === undefined ? 'unavailable' : undefined;
+  return useContent({ sessionId, file: `${hash}:${name}`, mimeType, missing, failed: 'unavailable', read: () => api.invoke('sessions.attachment', { id: sessionId, name, hash }) });
 }
 
 export function AttachmentChip({ id, name, mimeType, size, content, children }: Pick<Attachment, 'name' | 'mimeType' | 'size'> & { id: string; content: AttachmentContent; children: ReactNode }) {
@@ -241,7 +236,7 @@ async function readText(content: Blob): Promise<string> {
   return text;
 }
 
-function sizeLabel(bytes: number): string {
+export function sizeLabel(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;

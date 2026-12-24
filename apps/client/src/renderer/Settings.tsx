@@ -1,5 +1,5 @@
 import { withoutUndefined } from '../shared/objects';
-import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, Download, FileDiff, FlaskConical, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, Star, TriangleAlert, WandSparkles, X, type LucideIcon } from 'lucide-react';
+import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, Download, FileDiff, FlaskConical, FolderDown, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, Laptop, Link, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, Star, TriangleAlert, WandSparkles, X, type LucideIcon } from 'lucide-react';
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { agentWarning } from '../shared/agent-warnings';
 import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, type AgentState, type AgentStatus, type HelperModelSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
@@ -10,6 +10,7 @@ import { ErrorText } from './ErrorText';
 import { useApi, useTopic } from './api';
 import { useSystemLocale } from './dates';
 import { NATIVE_ENVIRONMENT_ID } from '../shared/environment-ids';
+import { runsHere, useOwnEnvironments } from './machines';
 import { DATE_FORMATS, dateSettingsOf, Dates, HOUR_CYCLES, type DateSettings } from '../shared/dates';
 import { useReleaseNotes } from './release-notes';
 import { useTheme } from './appearance';
@@ -18,6 +19,7 @@ import { useCheckoutModels } from './checkout';
 import { effortsOf, ModelPickers } from './ModelPicker';
 import { Select } from './Popover';
 import { LeftoverWorktrees } from './LeftoverWorktrees';
+import { LinkedMachines, LinkMachine, MachineAccessDetails, MachineAccessSetting, MachineNameSetting } from './MachinesSettings';
 import { ModelPrices } from './ModelPrices';
 import { SaveFeedback, Setting, TextSetting, useSaving } from './SettingControls';
 import { ErrorAlert, useAction } from './action';
@@ -622,7 +624,7 @@ type HelperModelKey = 'smartNames';
 
 function useFallbackAgent(): string | undefined {
   const settings = useTopic('settings');
-  const environments = useTopic('environments') ?? [];
+  const environments = useOwnEnvironments() ?? [];
   if (settings?.defaultAgent) return settings.defaultAgent;
   return environments.flatMap((e) => e.agents ?? []).find(({ name, state }) => state === 'ready' && !settings?.agentsOff.includes(name))?.name;
 }
@@ -647,7 +649,7 @@ function helperModelControls(key: HelperModelKey) {
 
   function Model() {
     const current = useTopic('settings')?.[key];
-    const projectId = useTopic('projects')?.[0]?.id;
+    const projectId = useTopic('projects')?.find(runsHere)?.id;
     if (!current?.agent) return null;
     if (projectId === undefined) return <span className="muted">Add a Project to pick one from {current.agent}'s models.</span>;
     return <ModelOf current={current} agent={current.agent} projectId={projectId} />;
@@ -685,6 +687,11 @@ const SmartNames = helperModelControls('smartNames');
 function WorktreeRoot({ label }: { label: string }) {
   const stored = useTopic('settings')?.worktreeRoot ?? '';
   return <TextSetting label={label} stored={stored} placeholder="~/loom/worktrees" save={(api, worktreeRoot) => api.invoke('settings.set', { worktreeRoot }).then((s) => s.worktreeRoot)} />;
+}
+
+function ProjectsFolder({ label }: { label: string }) {
+  const stored = useTopic('settings')?.projectsRoot ?? '';
+  return <TextSetting label={label} stored={stored} placeholder="~/loom/projects" save={(api, projectsRoot) => api.invoke('settings.set', { projectsRoot }).then((s) => s.projectsRoot)} />;
 }
 
 function EditorCommand({ label }: { label: string }) {
@@ -726,7 +733,7 @@ function DefaultDelegationInstructions() {
 }
 
 function EnvironmentsTable() {
-  const environments = useTopic('environments') ?? [];
+  const environments = useOwnEnvironments() ?? [];
   return (
     <div className="table-scroll">
       <table className="data">
@@ -754,6 +761,10 @@ const SHOW_ESSENTIALS = 'Show Essentials';
 const APPEARANCE_ID = 'appearance';
 
 const SESSIONS_PAGE: SettingsPage = { id: 'sessions', title: 'Sessions', icon: MessagesSquare };
+
+export const MACHINES_PAGE_ID = 'machines';
+
+const MACHINES_PAGE: SettingsPage = { id: MACHINES_PAGE_ID, title: 'Machines', icon: Laptop };
 
 export const GIT_PAGE_ID = 'git';
 
@@ -1016,6 +1027,26 @@ const SECTIONS: SettingsSection[] = [
     ],
   },
   {
+    id: 'clones',
+    title: 'Clones',
+    icon: FolderDown,
+    page: GIT_PAGE,
+    settings: [
+      {
+        title: 'Projects folder',
+        description: (
+          <>
+            A Project cloned on this machine goes here, in a folder named after its repository, unless you pick another. <span className="tech">~</span> is your home in the
+            Environment it is cloned in.
+          </>
+        ),
+        keywords: 'folder directory path git clone linked machine',
+        wide: true,
+        Control: ProjectsFolder,
+      },
+    ],
+  },
+  {
     id: 'branches',
     title: 'Branches',
     icon: GitBranch,
@@ -1119,6 +1150,38 @@ const SECTIONS: SettingsSection[] = [
     keywords: 'bridge agent opencode reload shell',
     settings: [],
     Body: EnvironmentsTable,
+  },
+  {
+    id: 'machine-access',
+    title: 'This machine',
+    icon: Laptop,
+    page: MACHINES_PAGE,
+    description: 'Use the Sessions of this machine from your other ones, over a local network or Tailscale. Link your own machines only, never someone else’s: a linked machine can run commands on this one, as you.',
+    keywords: 'machines remote network tailscale link code address port laptop workstation ssh',
+    settings: [
+      { title: 'Name', description: 'What your other machines call this one.', Control: MachineNameSetting },
+      { title: 'Access to this machine', description: 'Off, Loom doesn’t listen on the network, and no machine can use this one.', Control: MachineAccessSetting },
+    ],
+    Body: MachineAccessDetails,
+  },
+  {
+    id: 'link-machine',
+    title: 'Link a machine',
+    icon: Link,
+    page: MACHINES_PAGE,
+    description: 'On your other machine, turn on access and show a code, then type its address and code here. This machine can then use that one. Only link machines that are yours.',
+    keywords: 'machines remote network tailscale add laptop workstation',
+    settings: [],
+    Body: LinkMachine,
+  },
+  {
+    id: 'linked-machines',
+    title: 'Linked machines',
+    icon: Laptop,
+    page: MACHINES_PAGE,
+    keywords: 'machines remote network tailscale remove rename address version laptop workstation',
+    settings: [],
+    Body: LinkedMachines,
   },
   {
     id: UPDATES_ID,
@@ -1244,7 +1307,7 @@ export function anyAgentReady(environments: readonly EnvironmentStatus[] | undef
 }
 
 export function EnvironmentCheck() {
-  const environments = useTopic('environments');
+  const environments = useOwnEnvironments();
   if (!environments?.length) return <div className="muted">Starting your Environments…</div>;
   const hints = !anyAgentReady(environments);
   return (
@@ -1364,7 +1427,7 @@ const AGENT_STATE_LABELS: Record<AgentState, string> = {
 };
 
 function AgentSettings() {
-  const environments = useTopic('environments') ?? [];
+  const environments = useOwnEnvironments() ?? [];
   const settings = useTopic('settings');
   const names = [...new Set(environments.flatMap((env) => (env.agents ?? []).map((agent) => agent.name)))];
   if (!settings) return null;

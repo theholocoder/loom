@@ -1,12 +1,12 @@
 import { FolderOpen } from 'lucide-react';
-import { useTopic } from './api';
 import { Logo } from './Logo';
+import { useOwnEnvironments } from './machines';
 import { anyAgentReady, EnvironmentCheck, useAgentCheck } from './Settings';
 import { SHORTCUTS } from './shortcuts';
 
 export function Welcome({ onAddProject, onOpenSettings }: { onAddProject: () => void; onOpenSettings: () => void }) {
   useAgentCheck();
-  const ready = anyAgentReady(useTopic('environments'));
+  const ready = anyAgentReady(useOwnEnvironments());
   return (
     <main className="main" aria-label="Session">
       <section className="welcome" aria-label="Welcome">

@@ -9,9 +9,12 @@ import { useNow } from './now';
 import { ArchiveBar, archivePhase, archiveStepsText, ArchiveStepLine, useArchive, useRemovedProjectIds } from './Archive';
 import { ProjectAvatar } from './ProjectAvatar';
 import { groupKeyOf } from './my-forge-items';
+import { ownIdOf } from '../shared/machine-ids';
+import { groupIdOf, type ShownProject } from './shown-projects';
 import { ProjectGroup } from './ProjectGroup';
 import { branchLeftOut, DraftMark, SessionCardContent, sessionCardClass, showsReason } from './SessionCardContent';
 import { NewSessionDraftEntry, settingUp, useDraftedSessionIds, type NewSessionDraft } from './Sessions';
+import { CloneList } from './Clones';
 import { NestedSessionsIcon } from './NestedSessions';
 import { SessionDots } from './NestedSessionsPanel';
 import { isBlocked, reasonText } from './SessionReason';
@@ -35,11 +38,13 @@ export interface InboxProps {
   newSessionShown: boolean;
   onOpenNewSessionDraft: () => void;
   onDiscardNewSessionDraft: () => void;
+  shownCloneId: string | undefined;
+  onOpenClone: (id: string) => void;
   command: SidebarCommand | undefined;
   onCommandDone: () => void;
 }
 
-export function InboxList({ sessions: current, projectsWithRemoved, groupByProject, selectedId, onSelect, newSessionShown, onOpenNewSessionDraft, onDiscardNewSessionDraft, command, onCommandDone }: InboxProps) {
+export function InboxList({ sessions: current, projectsWithRemoved, groupByProject, selectedId, onSelect, newSessionShown, onOpenNewSessionDraft, onDiscardNewSessionDraft, shownCloneId, onOpenClone, command, onCommandDone }: InboxProps) {
   const keys = useSidebarKeys();
   const now = useNow();
   const drafted = useDraftedSessionIds();
@@ -103,6 +108,7 @@ export function InboxList({ sessions: current, projectsWithRemoved, groupByProje
     <div ref={keys} className="side-lists">
       {commandDialog}
       <div className="side-list">
+        <CloneList projects={projectsWithRemoved} shownId={shownCloneId} onOpen={onOpenClone} />
         <NewSessionDraftEntry
           render={(draft) => (
             <div role="list" aria-label="Drafts" {...sidebarList('Drafts')}>
@@ -232,8 +238,9 @@ function treeOrder(list: Session[]): Session[] {
 }
 
 function inboxGroups(entries: Session[], projectsWithRemoved: Project[]): { project: Project; sessions: Session[] }[] {
-  return [...new Set(entries.map((s) => s.projectId))]
-    .map((id) => ({ project: projectOf(id, projectsWithRemoved), sessions: entries.filter((s) => s.projectId === id) }))
+  const groupOf = (session: Session) => groupIdOf(projectOf(session.projectId, projectsWithRemoved));
+  return [...new Set(entries.map(groupOf))]
+    .map((id) => ({ project: projectOf(id, projectsWithRemoved), sessions: entries.filter((s) => groupOf(s) === id) }))
     .sort((a, b) => byProjectName(a.project, b.project));
 }
 
@@ -285,12 +292,12 @@ function pinnedFirst(sessions: Session[]): Session[] {
   return [...sessions].sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false));
 }
 
-export function projectOf(id: number, projects: Project[]): Project {
+export function projectOf(id: number, projects: ShownProject[]): ShownProject {
   return projects.find((p) => p.id === id) ?? unknownProject(id);
 }
 
 function unknownProject(id: number): Project {
-  return { id, name: `Project ${id}`, color: PROJECT_COLOR_NAMES[id % PROJECT_COLOR_NAMES.length]!, branchPrefix: '', checkout: { environmentId: '', path: '' }, forge: { state: 'unknown', checking: false } };
+  return { id, name: `Project ${ownIdOf(id)}`, color: PROJECT_COLOR_NAMES[id % PROJECT_COLOR_NAMES.length]!, branchPrefix: '', checkout: { environmentId: '', path: '' }, forge: { state: 'unknown', checking: false } };
 }
 
 interface SessionCardProps {
