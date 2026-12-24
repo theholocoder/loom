@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { AgentAttachment, EnvironmentStatus, TranscriptItem } from '../../src/shared/api';
 import { SESSION_INSTRUCTIONS } from '../../src/main/sessions/session-instructions';
+import { DEFAULT_INSTRUCTIONS } from './nested-sessions';
 import { startMain, tempDir, tempMachine, waitFor, type AcpTurn } from './harness';
 
 type Chunk = NonNullable<AcpTurn['chunks']>[number];
@@ -40,7 +41,7 @@ describe("a Session's agent", () => {
 
     const [opened] = machine.acpMessages().filter((m) => m.message.method === 'session/new');
     const env = (opened!.message.params!.mcpServers as Array<{ env: Array<{ name: string; value: string }> }>)[0]!.env;
-    expect(env.find((v) => v.name === 'LOOM_MCP_INSTRUCTIONS')?.value).toBe(SESSION_INSTRUCTIONS);
+    expect(env.find((v) => v.name === 'LOOM_MCP_INSTRUCTIONS')?.value).toBe(DEFAULT_INSTRUCTIONS);
     expect(SESSION_INSTRUCTIONS).toContain('show_image');
   });
 });

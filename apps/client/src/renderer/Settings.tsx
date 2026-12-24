@@ -1,5 +1,5 @@
 import { withoutUndefined } from '../shared/objects';
-import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, Download, FileDiff, FlaskConical, FolderDown, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, Laptop, Link, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, Star, TriangleAlert, WandSparkles, X, type LucideIcon } from 'lucide-react';
+import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, Download, FileDiff, FlaskConical, FolderDown, FolderTree, FolderX, GitBranch, Globe, Hourglass, Keyboard, Laptop, Link, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, Star, TriangleAlert, WandSparkles, X, type LucideIcon } from 'lucide-react';
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { agentWarning } from '../shared/agent-warnings';
 import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, type AgentState, type AgentStatus, type HelperModelSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
@@ -904,6 +904,36 @@ const SECTIONS: SettingsSection[] = [
     ],
   },
   {
+    id: 'browser',
+    title: 'Browser',
+    icon: Globe,
+    page: SESSIONS_PAGE,
+    keywords: 'web page preview panel',
+    settings: [
+      {
+        title: 'Browser Panel',
+        description: 'A web page you and the agent share in each Session. The agent can open the app it works on, look at it and use it while you watch. Turned on or off, it changes for a Session at once if its agent is idle, or once its run ends.',
+        keywords: 'web page preview localhost panel',
+        Control: BrowserOn,
+      },
+      {
+        title: 'Sites always allowed',
+        description: 'The sites every Session’s agent may use without asking you. Pages served on this machine are always allowed. A site you remove is asked for again.',
+        keywords: 'browser site approval always tailscale host allow',
+        wide: true,
+        shownWhen: (settings) => settings.browser,
+        Control: BrowserSites,
+      },
+      {
+        title: 'Browser data',
+        description: 'The cookies, sign-ins and files the Browser Panel keeps, shared by all Sessions and apart from your own browser’s.',
+        keywords: 'cookies cache sign out privacy web page',
+        shownWhen: (settings) => settings.browser,
+        Control: ClearBrowserData,
+      },
+    ],
+  },
+  {
     id: APPEARANCE_ID,
     title: 'Appearance',
     icon: Palette,
@@ -1217,27 +1247,6 @@ const SECTIONS: SettingsSection[] = [
         wide: true,
         shownWhen: (settings) => settings.nestedSessions,
         Control: DefaultDelegationInstructions,
-      },
-      {
-        title: 'Browser',
-        description: 'A Browser Panel in each Session, with a page you and the agent share. The agent can open the app it works on, look at it and use it while you watch.',
-        keywords: 'web page preview localhost panel',
-        Control: BrowserOn,
-      },
-      {
-        title: 'Sites always allowed',
-        description: 'The sites every Session’s agent may use without asking you. Pages served on this machine are always allowed. A site you remove is asked for again.',
-        keywords: 'browser site approval always tailscale host allow',
-        wide: true,
-        shownWhen: (settings) => settings.browser,
-        Control: BrowserSites,
-      },
-      {
-        title: 'Browser data',
-        description: 'The cookies, sign-ins and files the Browser Panel keeps, shared by all Sessions and apart from your own browser’s.',
-        keywords: 'cookies cache sign out privacy web page',
-        shownWhen: (settings) => settings.browser,
-        Control: ClearBrowserData,
       },
     ],
   },

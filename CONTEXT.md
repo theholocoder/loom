@@ -203,7 +203,7 @@ One tool shown in a tab beside an open **Session**'s conversation: a Session's *
 _Avoid_: Applet, widget, view, tab (the tab is only its handle)
 
 **Browser Panel**:
-The **Panel** showing a web page that the user and the agent share, one page per **Session**. The agent opens, reads and uses it with Loom's tools while the user watches, and either has **control** of it. It reaches pages served on this machine freely; the agent's use of any other site, by its exact host name, is an **Approval request**. All Sessions share one browser profile, apart from the user's own browser. The page fills the Panel, or has a size the user or the agent chose, such as a phone's. The user can pick an element of the page, on any site, to send it with their prompt: that gives the agent this element and not the site. The page keeps running while the Panel is hidden, and ends when the Panel closes. An experiment, off until turned on in Settings.
+The **Panel** showing a web page that the user and the agent share, one page per **Session**. The agent opens, reads and uses it with Loom's tools while the user watches, and either has **control** of it. It reaches pages served on this machine freely; the agent's use of any other site, by its exact host name, is an **Approval request**. All Sessions share one browser profile, apart from the user's own browser. The page fills the Panel, or has a size the user or the agent chose, such as a phone's. The user can pick an element of the page, on any site, to send it with their prompt: that gives the agent this element and not the site. The page keeps running while the Panel is hidden, and ends when the Panel closes. On until turned off in Settings.
 _Avoid_: Preview, webview, browser tab
 
 **Control** (Browser Panel):

@@ -1,5 +1,8 @@
 import { startMain, tempDir, tempMachine, waitFor, type AcpMessage, type AcpTurn, type ClaudeAcpMessage, type MainHarness, type Machine, type OpencodeScript } from './harness';
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
+import { BROWSER_INSTRUCTIONS, SESSION_INSTRUCTIONS } from '../../src/main/sessions/session-instructions';
+
+export const DEFAULT_INSTRUCTIONS = `${SESSION_INSTRUCTIONS}\n\n${BROWSER_INSTRUCTIONS}`;
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 export const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];

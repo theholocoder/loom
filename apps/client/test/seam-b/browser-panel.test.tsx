@@ -52,7 +52,7 @@ const lastPlace = (main: FakeMain) => main.calls('browser.place').at(-1);
 const address = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Address' });
 
 describe('the Browser Panel', () => {
-  it.each([true, false])('is offered only while the experiment is on: %j', (browser) => {
+  it.each([true, false])('is offered only while the browser is on: %j', (browser) => {
     shown({ browser, panels: { ...SHOWN, side: { panels: ['changes'], shown: 'changes', open: true } } });
     fireEvent.click(screen.getByRole('button', { name: 'Add a Panel to the Side area' }));
     expect(!!screen.queryByRole('menuitem', { name: 'Browser' })).toBe(browser);
@@ -156,7 +156,7 @@ describe('a server in the Glance strip', () => {
     expect(main.calls('links.open')).toEqual([{ url: 'http://localhost:5173' }]);
   });
 
-  it('opens in the user’s own browser while the experiment is off', () => {
+  it('opens in the user’s own browser while Loom’s is off', () => {
     const main = shown({ servers: [server], browser: false, panels: HIDDEN_PANELS });
     openServers();
     fireEvent.click(screen.getByRole('button', { name: ':5173' }));

@@ -108,7 +108,7 @@ describe('the Glance strip', () => {
     fireEvent.click(within(glance()).getByRole('button', { name: '2 servers running' }));
     const [web, db] = within(screen.getByRole('dialog', { name: 'Servers' })).getAllByRole('listitem');
     expect(within(web!).getByText('web').title).toBe('app-web-1\napp-web-1:latest');
-    expect(within(web!).getAllByRole('button').map((b) => b.title)).toEqual(['Open localhost:8077', 'Open localhost:8117', 'Stop web']);
+    expect(within(web!).getAllByRole('button').map((b) => b.title)).toEqual(['Open localhost:8077', 'Open localhost:8117', 'Open in your own browser', 'Stop web']);
     fireEvent.click(within(db!).getByRole('button', { name: 'Stop db' }));
     expect(main.calls('sessions.stopServers')).toEqual([{ id: 7, keys: ['container:app-db-1'] }]);
   });

@@ -4,7 +4,7 @@ import { waitFor } from './harness';
 import { loaded, pageOf, WITH_BROWSER, withBrowser } from './browser';
 
 describe('the page of a Session', () => {
-  it('is off until the experiment is turned on', async () => {
+  it('can’t be opened while the browser is off', async () => {
     const { main, id, browser } = await withBrowser({ on: false });
 
     await expect(main.api.invoke('browser.open', { id, address: 'localhost:3000' })).rejects.toThrow('turned off');
@@ -79,7 +79,7 @@ describe('the page of a Session', () => {
     expect(browser.pages.map((page) => page.closed)).toEqual([true, false]);
   });
 
-  it('ends, with its Panel, when the experiment is turned off', async () => {
+  it('ends, with its Panel, when the browser is turned off', async () => {
     const { main, id, browser } = await withBrowser();
     await main.api.invoke('sessions.setPanels', { id, panels: WITH_BROWSER });
     await main.api.invoke('browser.open', { id, address: '3000' });

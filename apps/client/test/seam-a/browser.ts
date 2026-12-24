@@ -171,7 +171,7 @@ export async function withBrowser({ turns = [{ chunks: ['Done.'] }], on = true, 
   const browser = new StandInBrowser(prepare);
   const main = await startMain({ machine, browser });
   await waitFor(main.api, 'environments', (all) => all.some((e) => e.agents?.some((a) => a.state === 'ready')));
-  if (on) await main.api.invoke('settings.set', { browser: true });
+  if (!on) await main.api.invoke('settings.set', { browser: false });
   const project = await main.api.invoke('projects.link', { path: checkout });
   const ids: number[] = [];
   for (let i = 0; i < sessions; i++) ids.push((await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Look at the page' })).id);

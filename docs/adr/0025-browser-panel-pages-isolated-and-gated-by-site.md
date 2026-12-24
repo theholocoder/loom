@@ -2,6 +2,8 @@
 
 Each **Session** gets a **Browser Panel** (#625): one web page that the user sees and the agent drives. The page is an Electron `WebContentsView` laid over the window, and the agent uses it through eight of Loom's MCP tools: `browser_status`, `browser_open`, `browser_snapshot`, `browser_act`, `browser_wait_for`, `browser_evaluate`, `browser_resize` and `browser_dialog`. The Client answers them, as it does `show_image` (ADR 0022), through Electron's own debugger (the Chrome DevTools Protocol). No debugging port is opened.
 
+It is on by default, and Settings turns it off. While it is on, every Session's agent gets the browser tools and the instructions for them, whether or not it uses a page.
+
 ## The page is kept apart from Loom
 
 - **Its own process and profile.** The page has no preload and no Node, and runs sandboxed. Its cookies and storage sit in one partition on disk, `persist:loom-browser`, shared by every Session and separate from Loom's own and from the user's browser.
@@ -71,7 +73,7 @@ This amends ADR 0006: these are more of Loom's own tools.
 ## Not verified yet
 
 - The fixes of the last security review have tests, but were not reviewed again.
-- No real Claude Code or OpenCode session has used the browser tools.
+- A real Claude Code session has used the browser tools on Linux (#632). No real OpenCode session has.
 - On Windows, only the automated tests have run: nobody has tried it by hand.
 
 If a closed frame still leaks to the agent, the next step isn't another patch. It is a simpler rule, for the user to choose: while the agent has control, Loom doesn't load frames of sites that aren't allowed. Embedded payment, video or sign-in frames would then stay blank until the user allows their site.

@@ -22,7 +22,7 @@ const sidePanels = async (main: MainHarness, sessionId: number) => {
 };
 
 describe('the browser tools', () => {
-  it('are given to an agent, with when to use them, only while the experiment is on', async () => {
+  it('are given to an agent, with when to use them, only while the browser is on', async () => {
     const { main, id, machine } = await withBrowser({ on: false });
     await waitFor(main.api, 'sessions', (all) => all.some((s) => s.id === id && s.status === 'waiting'));
     const [first] = machine.acpMessages();
