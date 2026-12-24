@@ -1,6 +1,7 @@
 import { UserError } from '../shared/errors';
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
+import type { CloneElsewhere } from '../shared/clones';
 import type { AgentRecovery, HelperModelSettings, AgentStatus, Checkout, CleanupNotice, Commands, NestedSessionAction, DatabaseStatus, EnvironmentStatus, Feedback, LeftoverWorktree, LoomApi, OpenSessionRequest, Project, RemovedProject, Session, Settings as SettingsValues, TopicParams, Topics, UsageStatus } from '../shared/api';
 import { awaitsWorktree, helperModelOn, modelNameIn, usesGit, withoutGitDetails } from '../shared/api';
 import { placeOf, withPanelShown } from '../shared/panels';
@@ -20,11 +21,13 @@ import { windowsPath } from '../shared/environment-paths';
 import { bridgeBinaryPath } from './environments/bridge-path';
 import { attachmentsDirOf, tempDirOf } from './environments/folders';
 import { BridgeNotInstalled, Environment, type SpawnBridge } from './environments/environment';
-import type { ToolCall } from './environments/bridge-connection';
+import type { CloneProgressEvent, ToolCall } from './environments/bridge-connection';
 import { Browser } from './browser/browser';
 import { BrowserTools } from './browser/browser-tools';
 import type { PageEngine } from './browser/page';
 import { SiteAccess } from './browser/site-access';
+import { cloneSourceOf, ignoredFilesOf, readIgnoredFile } from './projects/clone-source';
+import { ProjectClones } from './projects/project-clones';
 import { Projects } from './projects/projects';
 import { MyForge } from './projects/my-forge';
 import { Attachments } from './sessions/attachments';
@@ -55,8 +58,10 @@ import { UsageSync } from './usage/usage-sync';
 import { isWebLink } from '../shared/links';
 import { Dates, dateSettingsOf, ownLocale } from '../shared/dates';
 import type { Schedule } from '../shared/schedules';
-import type { MachineInView } from '../shared/machines';
+import type { CannotUpdate, MachineInView } from '../shared/machines';
 import type { LinkedLoom, LinkedLooms } from './machines/linked-looms';
+import type { MergedCommand } from './machines/clones-elsewhere';
+import { OwnUpdate } from './own-update';
 import { MergedApi } from './machines/merged-api';
 
 export interface LoomOptions {
@@ -78,6 +83,7 @@ export interface LoomOptions {
   windowFocused?: () => boolean;
   systemLocale?: string;
   updater?: Updater;
+  noUpdatesBecause?: CannotUpdate;
   sqliteDriver?: SqliteDriver;
   sendFeedback?: (feedback: Feedback) => void;
   readUsage?: boolean;
@@ -226,6 +232,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const agentOn = (agent: string) => !settingsService.value.agentsOff.includes(agent);
   const withAgentOn = (settings: HelperModelSettings): HelperModelSettings => (helperModelOn(settings, agentOn) ? settings : { ...settings, on: false });
   const answerToolCall = (call: ToolCall) => sessionService.answerToolCall(call);
+  const onCloneProgress = (progress: CloneProgressEvent) => projectClones.progressed(progress);
   const native = new Environment({
     id: NATIVE_ENVIRONMENT_ID,
     label: 'Native',
@@ -237,6 +244,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     agents: agents.all(),
     spawnBridge,
     answerToolCall,
+    onCloneProgress,
     onChange: watchEnvironment(),
   });
   environmentsById.set(NATIVE_ENVIRONMENT_ID, native);
@@ -270,6 +278,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       agents: agents.all(),
       spawnBridge,
       answerToolCall,
+      onCloneProgress,
       onChange: watchEnvironment(),
     });
     environmentsById.set(id, environment);
@@ -407,6 +416,19 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     const environment = knownEnvironment(project.checkout.environmentId);
     await environment.ready();
     return { environment, path: project.checkout.path };
+  };
+  const projectClones = new ProjectClones({
+    clock: options.clock,
+    environment: (id) => {
+      const environment = knownEnvironment(id);
+      return { label: environment.status.label, home: () => environment.status.bridge?.home || undefined, ready: () => environment.ready(), request: environment.request };
+    },
+    projectsRoot: () => settingsService.value.projectsRoot,
+    link: (place, given) => projectService.link(place, given),
+  });
+  const readyProject = async (id: number) => {
+    const { environment } = await readyCheckout(id);
+    return { project: knownProject(id), request: environment.request };
   };
   const newSessionAgent = async (projectId: number) => {
     const project = knownProject(projectId);
@@ -689,9 +711,11 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     });
   };
 
-  const machines = await Machines.load({ ...options.linking, db, userDataDir: options.userDataDir, appVersion: options.appVersion, clock: options.clock, links });
+  const ownUpdate = new OwnUpdate(updates, options.noUpdatesBecause ?? 'package');
+  sessions.subscribe((list) => ownUpdate.sessionsChanged(list));
+  const machines = await Machines.load({ ...options.linking, db, userDataDir: options.userDataDir, appVersion: options.appVersion, clock: options.clock, links, update: ownUpdate });
 
-  const topics: { [T in Exclude<keyof Topics, keyof TopicParams>]: Topic<Topics[T]> } = { environments, projects, removedProjects, settings, sessions, database, openSession, update: updates.status, about: about.topic, usage, subscriptionLimits: knownLimits.topic, leftoverWorktrees, schedules: scheduleList, cleanupNotice, nestedSessionAction, agentRecovered, machines: machines.topic, machinesInView: new Topic<MachineInView[]>([]) };
+  const topics: { [T in Exclude<keyof Topics, keyof TopicParams>]: Topic<Topics[T]> } = { environments, projects, removedProjects, settings, sessions, database, openSession, update: updates.status, about: about.topic, usage, subscriptionLimits: knownLimits.topic, leftoverWorktrees, schedules: scheduleList, cleanupNotice, nestedSessionAction, agentRecovered, machines: machines.topic, machinesInView: new Topic<MachineInView[]>([]), clones: new Topic<CloneElsewhere[]>([]) };
   const paramTopics: { [T in keyof TopicParams]: (params: TopicParams[T], listener: (value: Topics[T]) => void) => () => void } = {
     transcript: ({ sessionId }, listener) => sessionService.subscribeTranscript(sessionId, listener),
     agentRun: ({ sessionId }, listener) => sessionService.subscribeAgentRun(sessionId, listener),
@@ -703,9 +727,10 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     servers: ({ sessionId }, listener) => servers.subscribe(sessionId, listener),
     subagents: ({ sessionId }, listener) => sessionService.subscribeSubagents(sessionId, listener),
     agentCommands: ({ sessionId }, listener) => sessionService.subscribeAgentCommands(sessionId, listener),
+    projectClone: (params, listener) => projectClones.subscribe(params, listener),
     subagentTranscript: ({ sessionId, subagentId }, listener) => sessionService.subscribeSubagentTranscript(sessionId, subagentId, listener),
   };
-  const commands: { [C in keyof Commands]: (params: Commands[C]['params']) => Commands[C]['result'] | Promise<Commands[C]['result']> } = {
+  const commands: { [C in Exclude<keyof Commands, MergedCommand>]: (params: Commands[C]['params']) => Commands[C]['result'] | Promise<Commands[C]['result']> } = {
     'environments.list': () => environments.value,
     'environments.detect': async () => {
       await listDistros();
@@ -738,6 +763,23 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
       await startIfIdle(params.environmentId);
       return projectService.restorable(params);
     },
+    'projects.cloneSource': async ({ id }) => {
+      const { project, request } = await readyProject(id);
+      return cloneSourceOf(request, project);
+    },
+    'projects.ignoredFiles': async ({ id, folder }) => {
+      const { project, request } = await readyProject(id);
+      return ignoredFilesOf(request, project, folder);
+    },
+    'projects.readIgnoredFile': async ({ id, path, offset }) => {
+      const { project, request } = await readyProject(id);
+      return readIgnoredFile(request, project, path, offset);
+    },
+    'projects.cloneFolder': (params) => projectClones.folder(params),
+    'projects.clone': (params) => projectClones.start(params),
+    'projects.writeClonedFile': (params) => projectClones.writeFile(params),
+    'projects.finishClone': (params) => projectClones.finish(params),
+    'projects.cancelClone': (params) => projectClones.cancel(params),
     'projects.remove': async ({ id, discard }) => {
       return sessionService.removeProject(id, discard ?? false, async () => {
         await projectService.remove(id);
@@ -940,7 +982,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   const api: LoomApi = {
     invoke: async (command, ...params) => {
       if (!Object.hasOwn(commands, command)) throw new Error(`unknown command "${command}"`);
-      return commands[command](params[0] as never) as never;
+      return commands[command as keyof typeof commands](params[0] as never) as never;
     },
     subscribe: (topic, listener, ...params) => {
       if (Object.hasOwn(paramTopics, topic)) {
@@ -958,6 +1000,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     api,
     close: async () => {
       await machines.stop();
+      projectClones.close();
       unwatchFirstReady();
       await adoptingDefaultAgent;
       updates.stop();

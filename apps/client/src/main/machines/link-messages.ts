@@ -1,4 +1,5 @@
 import { isPort } from '../../shared/machine-address';
+import type { MachineUpdate, UpdateState } from '../../shared/machines';
 import { machineName } from '../../shared/machine-names';
 
 export interface Protocol {
@@ -8,7 +9,9 @@ export interface Protocol {
 
 export const LINK_PROTOCOL: Protocol = { version: 1, oldest: 1 };
 
-export const LINK_FEATURES: readonly string[] = [];
+export const CLONE_FEATURE = 'clone';
+
+export const LINK_FEATURES: readonly string[] = [CLONE_FEATURE];
 
 export interface Hello {
   protocol: Protocol;
@@ -45,6 +48,7 @@ interface LinkedMessages extends LinkingMessages {
   got: { id: string };
   subscribe: { id: number; topic: string; params?: object };
   unsubscribe: { id: number };
+  install: { id: string; working: number };
   ping: {};
 }
 
@@ -53,6 +57,8 @@ interface OwnerMessages extends LinkingAnswers {
   answer: { id: string; answer: Answer };
   value: { id: number; value?: unknown };
   ended: { id: number };
+  update: { update: MachineUpdate };
+  installing: { id: string; refused?: string };
   ping: {};
 }
 
@@ -97,6 +103,29 @@ const answer: Read<Answer> = (value) => {
   return typeof given.error === 'string' ? { error: given.error, expected: given.expected === true } : undefined;
 };
 
+const shortText: Read<string> = (value) => (typeof value === 'string' ? value.slice(0, 500) : undefined);
+
+function updateState({ state, version, cannot }: Record<string, unknown>): UpdateState {
+  switch (state) {
+    case 'ready':
+      return { state, version: shortText(version) ?? '' };
+    case 'off':
+      return { state, cannot: cannot === 'development' || cannot === 'macos' ? cannot : 'package' };
+    case 'checking':
+    case 'restarting':
+      return { state };
+    default:
+      return { state: 'none' };
+  }
+}
+
+const update: Read<MachineUpdate> = (value) => {
+  const given = plainObject(value) as Record<string, unknown> | undefined;
+  if (!given) return undefined;
+  const problem = shortText(given.problem);
+  return { ...updateState(given), working: count(given.working) ?? 0, ...(problem !== undefined && { problem }) };
+};
+
 const LINKED_SHAPES: Shapes<LinkedMessages> = {
   hello: { hello },
   link: { nonce: digest },
@@ -106,6 +135,7 @@ const LINKED_SHAPES: Shapes<LinkedMessages> = {
   got: { id: uuid },
   subscribe: { id: count, topic: name, params: { optional: plainObject } },
   unsubscribe: { id: count },
+  install: { id: uuid, working: count },
   ping: {},
 };
 
@@ -118,6 +148,8 @@ const OWNER_SHAPES: Shapes<OwnerMessages> = {
   answer: { id: uuid, answer },
   value: { id: count, value: { any: true } },
   ended: { id: count },
+  update: { update },
+  installing: { id: uuid, refused: { optional: shortText } },
   ping: {},
 };
 

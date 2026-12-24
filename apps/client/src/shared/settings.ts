@@ -28,6 +28,7 @@ type Check<V> = (value: unknown, context: SettingsContext) => V;
 
 const SETTINGS = {
   worktreeRoot: checked('~/loom/worktrees', (root) => checkWorktreeRoot(text(root, 'The worktree root'))),
+  projectsRoot: checked('~/loom/projects', (root) => checkRootedPath(text(root, 'The projects folder'), 'the projects folder')),
   editorCommand: checked('code', (editorCommand) => {
     const command = checkCommand(text(editorCommand, 'The editor command'));
     if (!command) throw new UserError('The editor command is empty: Loom needs it to open the editor.');
@@ -345,7 +346,7 @@ function checkCommand(command: string): string {
   return command.trim();
 }
 
-function checkRootedPath(path: string, what: string): string {
+export function checkRootedPath(path: string, what: string): string {
   const trimmed = path.trim();
   if (!isAbsolute(trimmed) && trimmed !== '~' && !/^~[/\\]/.test(trimmed)) {
     throw new UserError(`"${path}" can't be ${what}: it must be an absolute path or start with ~`);

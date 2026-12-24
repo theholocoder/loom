@@ -1,4 +1,5 @@
 import type { ChildProcess } from 'node:child_process';
+import type { CloneProgress } from '../../shared/clones';
 import { UserError } from '../../shared/errors';
 import type { Clock, TimerHandle } from '../clock';
 import { Channel, type ChannelExit, type ChannelParams } from './channel';
@@ -28,7 +29,9 @@ type ToolCallEvent = ToolCall & { call: number };
 
 type ChannelEvent = { event: 'channel.data'; params: { channel: number; data: string } } | { event: 'channel.stderr'; params: { channel: number; data: string } } | { event: 'channel.exit'; params: { channel: number; exitCode: number; stderr: string } };
 
-type BridgeEvent = ChannelEvent | { event: 'lead.call'; params: ToolCallEvent };
+export type CloneProgressEvent = CloneProgress & { clone: string };
+
+type BridgeEvent = ChannelEvent | { event: 'clone.progress'; params: CloneProgressEvent } | { event: 'lead.call'; params: ToolCallEvent };
 
 const SHUTDOWN_SIGNALS = new Set<NodeJS.Signals>(['SIGTERM', 'SIGINT', 'SIGHUP']);
 const STDERR_KEPT = 500;
@@ -44,7 +47,7 @@ interface Pending {
   timer: TimerHandle;
 }
 
-const EXPECTED_CODES = new Set(['not_found', 'no_directory', 'cancelled', 'not_signed_in', 'rate_limited', 'unreachable']);
+const EXPECTED_CODES = new Set(['folder_in_use', 'unsafe_path', 'not_ignored', 'not_found', 'no_directory', 'cancelled', 'not_signed_in', 'rate_limited', 'unreachable']);
 
 export class BridgeRequestError extends Error {
   constructor(
@@ -78,6 +81,7 @@ export class BridgeConnection {
     private readonly child: ChildProcess,
     private readonly clock: Clock,
     private readonly answerToolCall: AnswerToolCall,
+    private readonly onCloneProgress: (progress: CloneProgressEvent) => void = () => {},
   ) {
     const decoder = new FrameDecoder();
     child.stdout!.on('data', (chunk: Buffer) => {
@@ -162,6 +166,7 @@ export class BridgeConnection {
 
   private dispatch(event: BridgeEvent): void {
     if (event.event === 'lead.call') return this.relayToolCall(event.params);
+    if (event.event === 'clone.progress') return this.onCloneProgress(event.params);
     const channel = this.channels.get(event.params.channel);
     if (!channel) {
       const waiting = this.unclaimed.get(event.params.channel) ?? [];

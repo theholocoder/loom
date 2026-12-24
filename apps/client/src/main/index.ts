@@ -21,7 +21,7 @@ import { selfTest } from './self-test';
 import { startTelemetry } from './telemetry';
 import { localWrapper, type ReleaseSource, type WrapperRelease } from './agents/claude-agent-acp';
 import type { SqliteDriver } from './storage/sqlite';
-import { updatesItself, type Updater } from './updates';
+import { updatesItself, whyNoUpdates, type Updater } from './updates';
 import type { Session } from '../shared/api';
 import { applicationMenu, windowShortcut, type MenuContext, type WindowAction } from './window-menu';
 
@@ -33,6 +33,7 @@ let loom: Loom | undefined;
 let sessions: Session[] = [];
 let quitConfirmed = false;
 let restartingForUpdate = false;
+const build = { packaged: app.isPackaged, platform: process.platform, env: process.env };
 const browserPages = new ElectronPages();
 const selfTesting = !!process.env.LOOM_SELF_TEST;
 const SELF_TEST_TIMEOUT_MS = 60_000;
@@ -151,7 +152,7 @@ async function loadAutoUpdater(): Promise<AppUpdater> {
 }
 
 function releaseUpdater(): Updater | undefined {
-  if (!updatesItself({ packaged: app.isPackaged, platform: process.platform, env: process.env })) return undefined;
+  if (!updatesItself(build)) return undefined;
   let loading: Promise<AppUpdater> | undefined;
   const loaded = () => (loading ??= loadAutoUpdater());
   return {
@@ -163,8 +164,8 @@ function releaseUpdater(): Updater | undefined {
       await result.downloadPromise;
       return result.updateInfo.version;
     },
-    quitAndInstall: async () => {
-      const message = quitAsking();
+    quitAndInstall: async ({ agreed }) => {
+      const message = agreed ? null : quitAsking();
       if (message !== null && !(await askToQuit(message))) return;
       quitConfirmed = true;
       const autoUpdater = await loaded();
@@ -183,7 +184,7 @@ function releaseUpdater(): Updater | undefined {
         app.quit();
         return;
       }
-      autoUpdater.quitAndInstall(false, true);
+      autoUpdater.quitAndInstall(agreed, true);
     },
   };
 }
@@ -265,6 +266,7 @@ if (!app.requestSingleInstanceLock()) {
         // The regional format, which on Windows and macOS may differ from the UI language the renderer's Intl takes.
         systemLocale: app.getSystemLocale(),
         updater: releaseUpdater(),
+        noUpdatesBecause: whyNoUpdates(build),
         sqliteDriver: sqliteDriverOverride(),
         claudeWrapper: await claudeWrapperOverride(),
         sendFeedback: telemetry.sendFeedback,

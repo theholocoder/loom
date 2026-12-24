@@ -5,6 +5,7 @@ import type { MachineInView } from '../../shared/machines';
 import type { Clock, TimerHandle } from '../clock';
 import { Topic } from '../topic';
 import { idsHere } from './id-translation';
+import { CLONE_FEATURE } from './link-messages';
 import type { LinkedLoom, LinkedLooms } from './linked-looms';
 import { checkList } from './list-items';
 import { LIST_TOPICS, type ListTopic } from './routes';
@@ -25,6 +26,7 @@ interface Machine {
   name: string;
   connected?: LoomApi;
   inView: boolean;
+  clones?: boolean;
   lists: Lists;
   unsubscribes: Unsubscribe[];
   hiding?: TimerHandle;
@@ -98,10 +100,11 @@ export class LinkedMachines {
     this.publishInView();
   }
 
-  private updateMachine({ machine: { number, name, link }, api }: LinkedLoom): void {
+  private updateMachine({ machine: { number, name, link }, api, features }: LinkedLoom): void {
     const machine = this.machines.get(number) ?? { number, name, inView: false, lists: NO_LISTS, unsubscribes: [] };
     this.machines.set(number, machine);
     machine.name = name;
+    machine.clones = features.has(CLONE_FEATURE);
     if (link?.state === 'connected') {
       if (machine.connected !== api) this.connect(machine, api);
       return;
@@ -176,6 +179,6 @@ export class LinkedMachines {
 
   private publishInView(): void {
     const shown = [...this.machines.values()].filter((machine) => machine.inView).sort((a, b) => a.number - b.number);
-    this.inView.set(shown.map(({ number, name, connected }) => ({ number, name, reconnecting: !connected })));
+    this.inView.set(shown.map(({ number, name, connected, clones }) => ({ number, name, reconnecting: !connected, ...(clones && { clones }) })));
   }
 }

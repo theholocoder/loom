@@ -43,7 +43,7 @@ describe('two Looms linked over the network', () => {
     const { api } = laptop;
     const id = idOnMachine(number, own.id);
     await waitFor(api, 'sessions', waiting(id, 'finished'));
-    expect(now(api, 'machinesInView')).toEqual([{ number, name: 'workstation', reconnecting: false }]);
+    expect(now(api, 'machinesInView')).toEqual([{ number, name: 'workstation', reconnecting: false, clones: true }]);
     await waitFor(api, 'transcript', said('Ready'), { sessionId: id });
 
     await api.invoke('sessions.send', { id, prompt: 'Push it' });
@@ -113,6 +113,7 @@ describe('two Looms linked over the network', () => {
     const caller = await stranger({ access: () => ({ port }) }, laptop.clock, identity);
     caller.send({ type: 'hello', hello: { protocol: { version: 1, oldest: 1 }, app: '1.0.0', name: 'laptop', features: [], run: randomUUID() } });
     expect(await caller.next()).toMatchObject({ type: 'hello' });
+    expect(await caller.next()).toMatchObject({ type: 'update' });
     caller.send({ type: 'command', id: randomUUID(), command: 'sessions.send', params: { id: farther.id, prompt: 'Through' } });
     expect(await caller.next()).toMatchObject({ type: 'answer', answer: { error: expect.any(String) } });
     caller.send({ type: 'subscribe', id: 1, topic: 'machinesInView' });

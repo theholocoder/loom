@@ -1,0 +1,293 @@
+import { randomUUID } from 'node:crypto';
+import type { Commands, LoomApi } from '../../shared/api';
+import type { CloneElsewhere, CloneElsewhereParams, CloneElsewhereState, IgnoredEntry, ProjectClone } from '../../shared/clones';
+import { UserError } from '../../shared/errors';
+import { machineOf, machineOfName, nameOnMachine, THIS_MACHINE, type MachineNumber } from '../../shared/machine-ids';
+import { Topic } from '../topic';
+import type { LinkedLoom, LinkedLooms } from './linked-looms';
+import { CLONE_FEATURE } from './link-messages';
+import { checkOwnAttachments } from './send-attachments';
+
+export type MergedCommand = Extract<keyof Commands, `clones.${string}`>;
+
+interface Job {
+  id: string;
+  params: CloneElsewhereParams;
+  state: CloneElsewhereState;
+  leftOut: string[];
+  source: MachineNumber;
+  target: MachineNumber;
+  stopping: AbortController;
+}
+
+type FileToCopy = Pick<IgnoredEntry, 'path' | 'size'>;
+
+class Dismissed extends Error {}
+
+export class ClonesElsewhere {
+  readonly topic = new Topic<CloneElsewhere[]>([]);
+  readonly commands: { [C in MergedCommand]: (params: Commands[C]['params']) => Promise<Commands[C]['result']> } = {
+    'clones.start': (params) => this.start(params),
+    'clones.retry': (params) => this.retry(params),
+    'clones.dismiss': async ({ id }) => this.dismiss(id),
+  };
+  private readonly jobs = new Map<string, Job>();
+  private readonly closing = new AbortController();
+  private readonly drops = new Map<MachineNumber, number>();
+  private readonly changed = new Set<() => void>();
+  private readonly unsubscribe: () => void;
+  private looms = new Map<MachineNumber, LinkedLoom>();
+
+  constructor(
+    private readonly api: LoomApi,
+    looms: LinkedLooms,
+  ) {
+    this.unsubscribe = looms.subscribe((list) => this.update(list));
+  }
+
+  close(): void {
+    this.unsubscribe();
+    this.closing.abort(new Dismissed());
+    for (const { stopping } of this.jobs.values()) stopping.abort(new Dismissed());
+  }
+
+  private async start(params: CloneElsewhereParams): Promise<{ id: string }> {
+    const job: Job = { id: randomUUID(), params, state: { state: 'cloning', phase: 'preparing' }, leftOut: [], source: machineOf(params.projectId), target: machineOfName(params.environmentId), stopping: new AbortController() };
+    for (const machine of [job.source, job.target]) this.checkCanClone(machine);
+    await checkOwnAttachments(params.session.attachments);
+    this.jobs.set(job.id, job);
+    this.begin(job);
+    return { id: job.id };
+  }
+
+  private async retry({ id, path, files }: Commands['clones.retry']['params']): Promise<void> {
+    const job = this.jobs.get(id);
+    if (job?.state.state !== 'failed') throw new UserError('This clone did not fail.');
+    job.params = { ...job.params, ...(path !== undefined && { path }), ...(files && { files }) };
+    job.stopping = new AbortController();
+    this.begin(job);
+  }
+
+  private dismiss(id: string): void {
+    const job = this.jobs.get(id);
+    if (!job) return;
+    if (job.state.state === 'starting') throw new UserError('The clone is finished, and its Session is starting.');
+    this.jobs.delete(id);
+    job.stopping.abort(new Dismissed());
+    this.publish();
+  }
+
+  private begin(job: Job): void {
+    const { stopping } = job;
+    const cloned = job.state.state === 'failed' ? job.state.projectId : undefined;
+    this.show(job, cloned === undefined ? { state: 'cloning', phase: 'preparing' } : { state: 'starting', projectId: cloned });
+    void this.run(job, cloned, stopping.signal).catch((error: unknown) => {
+      if (error instanceof Dismissed) return;
+      this.show(job, { state: 'failed', error: (error as Error).message, ...(job.state.state === 'starting' && { projectId: job.state.projectId }) });
+    });
+  }
+
+  private async run(job: Job, cloned: number | undefined, signal: AbortSignal): Promise<void> {
+    const projectId = cloned ?? (await this.clone(job, signal));
+    this.show(job, { state: 'starting', projectId });
+    await this.connected([job.target], signal);
+    const session = await this.api.invoke('sessions.start', { ...job.params.session, projectId });
+    this.show(job, { state: 'started', sessionId: session.id });
+  }
+
+  private async clone(job: Job, signal: AbortSignal): Promise<number> {
+    const { source, target, params } = job;
+    const id = nameOnMachine(target, randomUUID());
+    const { url } = await this.steadily([source], signal, () => this.api.invoke('projects.cloneSource', { id: params.projectId }));
+    const files = await this.filesToCopy(job, signal);
+    const project = await this.project(params.projectId);
+    try {
+      await this.steadily([target], signal, () => this.api.invoke('projects.clone', { id, url, environmentId: params.environmentId, path: params.path, project, awaitsFiles: files.length > 0 }));
+      if (files.length === 0) return await this.whenDone(job, id, signal);
+      await this.reaches(job, id, signal, (clone) => clone.state === 'awaiting-files' || undefined);
+      await this.copy(job, id, files, signal);
+      await this.steadily([target], signal, () => this.api.invoke('projects.finishClone', { id }));
+      return await this.whenDone(job, id, signal);
+    } catch (error) {
+      this.cancelThere(target, id);
+      throw error;
+    }
+  }
+
+  private async project(id: number): Promise<Commands['projects.clone']['params']['project']> {
+    const project = (await this.api.invoke('projects.list')).find((known) => known.id === id);
+    if (!project) throw new UserError('That Project is no longer there.');
+    const { name, color, branchPrefix } = project;
+    return { name, color, branchPrefix };
+  }
+
+  private async filesToCopy({ source, params }: Job, signal: AbortSignal): Promise<FileToCopy[]> {
+    const files = new Map<string, FileToCopy>();
+    for (const { path, folder } of params.files) {
+      if (!folder) {
+        files.set(path, { path, size: 0 });
+        continue;
+      }
+      const { entries, truncated } = await this.steadily([source], signal, () => this.api.invoke('projects.ignoredFiles', { id: params.projectId, folder: path }));
+      if (truncated) throw new UserError(`"${path}" holds too many files to copy. Untick it, or copy it yourself.`);
+      for (const entry of entries) files.set(entry.path, entry);
+    }
+    return [...files.values()];
+  }
+
+  private async copy(job: Job, id: string, files: FileToCopy[], signal: AbortSignal): Promise<void> {
+    job.leftOut = [];
+    for (const [copied, file] of files.entries()) {
+      this.show(job, { state: 'copying', copied, total: files.length });
+      const written = await this.steadily([job.source, job.target], signal, () => this.copyFile(job.params.projectId, id, file.path, signal));
+      if (!written) job.leftOut.push(file.path);
+    }
+    this.show(job, { state: 'copying', copied: files.length, total: files.length });
+  }
+
+  private async copyFile(projectId: number, id: string, path: string, signal: AbortSignal): Promise<boolean> {
+    for (let offset = 0, size = 0; ; ) {
+      const chunk = await this.api.invoke('projects.readIgnoredFile', { id: projectId, path, offset });
+      signal.throwIfAborted();
+      if (offset === 0) size = chunk.size;
+      if (chunk.size !== size || (chunk.data.byteLength === 0 && offset < size)) throw new UserError(`"${path}" changed while Loom copied it. Try again.`);
+      const { data, private: ownerOnly, executable } = chunk;
+      const { written } = await this.api.invoke('projects.writeClonedFile', { id, path, offset, data, ...(ownerOnly && { private: true }), ...(executable && { executable: true }) });
+      signal.throwIfAborted();
+      if (!written) return false;
+      offset += data.byteLength;
+      if (offset >= size) return true;
+    }
+  }
+
+  private whenDone(job: Job, id: string, signal: AbortSignal): Promise<number> {
+    return this.reaches(job, id, signal, (clone) => (clone.state === 'done' ? clone.projectId : undefined));
+  }
+
+  private reaches<T>(job: Job, id: string, signal: AbortSignal, wanted: (clone: ProjectClone) => T | undefined): Promise<T> {
+    return untilAborted(signal, (resolve, reject) =>
+      this.api.subscribe(
+        'projectClone',
+        (clone) => {
+          const reached = wanted(clone);
+          if (reached !== undefined) resolve(reached);
+          else if (clone.state === 'failed') reject(new UserError(clone.error));
+          else if (clone.state === 'gone') reject(new UserError(`Loom restarted on ${this.nameOf(job.target)} before the clone was finished.`));
+          else if (clone.state === 'cloning' && !signal.aborted) this.show(job, clone);
+        },
+        { id },
+      ),
+    );
+  }
+
+  private cancelThere(target: MachineNumber, id: string): void {
+    void this.steadily([target], this.closing.signal, () => this.api.invoke('projects.cancelClone', { id })).catch((error: unknown) => {
+      if (!(error instanceof Dismissed)) console.warn('could not cancel a clone on another machine:', error);
+    });
+  }
+
+  private async steadily<T>(machines: MachineNumber[], signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+    for (;;) {
+      await this.connected(machines, signal);
+      const before = this.dropsOf(machines);
+      try {
+        const result = await work();
+        signal.throwIfAborted();
+        return result;
+      } catch (error) {
+        signal.throwIfAborted();
+        if (this.dropsOf(machines) === before) throw error;
+      }
+    }
+  }
+
+  private connected(machines: MachineNumber[], signal: AbortSignal): Promise<void> {
+    return untilAborted(signal, (resolve, reject) => {
+      const check = () => {
+        if (machines.some((machine) => !this.isLinked(machine))) reject(new UserError('That machine is no longer linked.'));
+        else if (machines.every((machine) => this.isConnected(machine))) resolve();
+      };
+      this.changed.add(check);
+      check();
+      return () => this.changed.delete(check);
+    });
+  }
+
+  private isLinked(machine: MachineNumber): boolean {
+    return machine === THIS_MACHINE || !!this.looms.get(machine)?.machine.link;
+  }
+
+  private isConnected(machine: MachineNumber): boolean {
+    return machine === THIS_MACHINE || this.looms.get(machine)?.machine.link?.state === 'connected';
+  }
+
+  private nameOf(machine: MachineNumber): string {
+    return this.looms.get(machine)?.machine.name ?? 'this machine';
+  }
+
+  private checkCanClone(machine: MachineNumber): void {
+    if (machine === THIS_MACHINE) return;
+    if (!this.isConnected(machine)) throw new UserError(`${this.nameOf(machine)} isn't connected. Try again when it is back.`);
+    if (!this.looms.get(machine)!.features.has(CLONE_FEATURE)) throw new UserError(`Update Loom on ${this.nameOf(machine)} to clone a Project from here.`);
+  }
+
+  private dropsOf(machines: MachineNumber[]): number {
+    return machines.reduce((total, machine) => total + (this.drops.get(machine) ?? 0), 0);
+  }
+
+  private update(looms: readonly LinkedLoom[]): void {
+    const before = this.looms;
+    this.looms = new Map(looms.map((loom) => [loom.machine.number, loom]));
+    for (const [number, { machine }] of before) {
+      if (machine.link?.state === 'connected' && !this.isConnected(number)) this.drops.set(number, (this.drops.get(number) ?? 0) + 1);
+    }
+    for (const { source, target, stopping } of this.jobs.values()) {
+      if (![source, target].every((machine) => this.isLinked(machine))) stopping.abort(new UserError('That machine is no longer linked.'));
+    }
+    for (const check of [...this.changed]) check();
+    if (this.jobs.size > 0) this.publish();
+  }
+
+  private show(job: Job, state: CloneElsewhereState): void {
+    job.state = state;
+    if (this.jobs.get(job.id) === job) this.publish();
+  }
+
+  private publish(): void {
+    this.topic.set([...this.jobs.values()].map((job) => this.shown(job)));
+  }
+
+  private shown({ id, params: { projectId, environmentId, path }, state, leftOut, source, target }: Job): CloneElsewhere {
+    const away = state.state === 'failed' || state.state === 'started' ? undefined : [target, source].find((machine) => !this.isConnected(machine));
+    return { id, projectId, environmentId, path, ...(leftOut.length > 0 && { leftOut }), ...(away !== undefined && { reconnecting: this.nameOf(away) }), ...state } as CloneElsewhere;
+  }
+}
+
+function untilAborted<T>(signal: AbortSignal, wait: (resolve: (value: T) => void, reject: (error: Error) => void) => () => void): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let stop: (() => void) | undefined;
+    let ended = false;
+    const end = () => {
+      ended = true;
+      signal.removeEventListener('abort', abort);
+      stop?.();
+    };
+    const abort = () => {
+      end();
+      reject(signal.reason as Error);
+    };
+    if (signal.aborted) return abort();
+    signal.addEventListener('abort', abort);
+    stop = wait(
+      (value) => {
+        end();
+        resolve(value);
+      },
+      (error) => {
+        end();
+        reject(error);
+      },
+    );
+    if (ended) stop();
+  });
+}

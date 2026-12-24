@@ -9,7 +9,7 @@ const CHUNK_BYTES = 1024 * 1024;
 type ReadAt = (offset: number) => Promise<Uint8Array>;
 
 export async function sendAttachments(api: LoomApi, machine: MachineNumber, attachments: NewAttachment[]): Promise<NewAttachment[]> {
-  await checkAttachments(attachments.filter((attachment) => !isKeptElsewhere(attachment)));
+  await checkOwnAttachments(attachments);
   const sent: NewAttachment[] = [];
   for (const attachment of attachments) {
     if (isKeptElsewhere(attachment)) {
@@ -21,6 +21,10 @@ export async function sendAttachments(api: LoomApi, machine: MachineNumber, atta
     sent.push({ name, ...(mimeType !== undefined && { mimeType }), path: nameOnMachine(machine, path) });
   }
   return sent;
+}
+
+export async function checkOwnAttachments(attachments: NewAttachment[] = []): Promise<void> {
+  await checkAttachments(attachments.filter((attachment) => !isKeptElsewhere(attachment)));
 }
 
 function isKeptElsewhere(attachment: NewAttachment): boolean {

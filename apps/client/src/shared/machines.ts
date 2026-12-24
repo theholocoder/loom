@@ -8,6 +8,12 @@ export type LinkState =
   | { state: 'offline'; since?: number; reason?: OfflineReason }
   | { state: 'incompatible'; update: 'this' | 'other' };
 
+export type CannotUpdate = 'development' | 'package' | 'macos';
+
+export type UpdateState = { state: 'none' } | { state: 'checking' } | { state: 'ready'; version: string } | { state: 'restarting' } | { state: 'off'; cannot: CannotUpdate };
+
+export type MachineUpdate = UpdateState & { working: number; problem?: string };
+
 export interface LinkedMachine {
   number: MachineNumber;
   name: string;
@@ -15,6 +21,7 @@ export interface LinkedMachine {
   link: LinkState | null;
   version?: string;
   reachesThis: boolean;
+  update?: MachineUpdate;
 }
 
 export type CodeEnd = 'used' | 'expired' | 'tries';
@@ -44,4 +51,5 @@ export interface MachineInView {
   number: MachineNumber;
   name: string;
   reconnecting: boolean;
+  clones?: boolean;
 }

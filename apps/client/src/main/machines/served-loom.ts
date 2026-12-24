@@ -4,6 +4,7 @@ import { listChange, sentAsChanges, type ListChange } from '../../shared/list-ch
 import { answer } from '../answer';
 import { isKeptByLoom } from '../sessions/attachments';
 import type { Clock } from '../clock';
+import type { OwnUpdate } from '../own-update';
 import { FrameTooLarge } from './link-frames';
 import type { Answer, CallMessage, LinkedMessage } from './link-messages';
 import type { OwnerWire } from './listener';
@@ -25,6 +26,7 @@ export class ServedLoom {
     private readonly api: LoomApi,
     private readonly clock: Clock,
     private readonly userDataDir: string,
+    private readonly update: OwnUpdate,
   ) {}
 
   serve(wire: OwnerWire): void {
@@ -32,7 +34,9 @@ export class ServedLoom {
     this.wire = wire;
     this.forgetOldCalls();
     const subscriptions = new Map<number, Unsubscribe>();
+    const unwatchUpdate = this.update.topic.subscribe((update) => wire.send({ type: 'update', update }));
     wire.whenClosed(() => {
+      unwatchUpdate();
       for (const unsubscribe of subscriptions.values()) unsubscribe();
       subscriptions.clear();
     });
@@ -44,6 +48,8 @@ export class ServedLoom {
           return void this.calls.delete(message.id);
         case 'subscribe':
           return subscribe(this.api, wire, subscriptions, message);
+        case 'install':
+          return answerInstall(wire, this.update, message);
         case 'unsubscribe':
           subscriptions.get(message.id)?.();
           return void subscriptions.delete(message.id);
@@ -92,6 +98,15 @@ export class ServedLoom {
   private forgetOldCalls(): void {
     const oldest = this.clock.now() - ANSWERS_KEPT_MS;
     for (const [id, { at }] of this.calls) if (at !== undefined && at < oldest) this.calls.delete(id);
+  }
+}
+
+export function answerInstall(wire: OwnerWire, update: OwnUpdate, { id, working }: Extract<LinkedMessage, { type: 'install' }>): void {
+  try {
+    update.install(working);
+    wire.send({ type: 'installing', id });
+  } catch (error) {
+    wire.send({ type: 'installing', id, refused: (error as Error).message });
   }
 }
 

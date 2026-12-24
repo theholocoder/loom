@@ -11,14 +11,15 @@ import type { LoomDatabase } from '../storage/database';
 import { restoresSoFar } from '../storage/snapshots';
 import { Topic } from '../topic';
 import { answersWithin, dial } from './dial';
-import { ServedLoom } from './served-loom';
+import type { OwnUpdate } from '../own-update';
+import { answerInstall, ServedLoom } from './served-loom';
 import { loadIdentity, type Identity, type PublicKey } from './identity';
 import { LinkCode, readLinkCode } from './link-code';
 import { LINK_FEATURES, LINK_PROTOCOL, loomToUpdate, type Hello, type Protocol } from './link-messages';
 import { LinkStore, type MachineLink } from './link-store';
 import type { LinkedLoom } from './linked-looms';
 import { linkWithCode, showCodeTo } from './linking';
-import { LinkListener, type Caller } from './listener';
+import { LinkListener, type Caller, type OwnerWire } from './listener';
 import { ownPrivateAddresses } from './private-addresses';
 import { ReachedLoom } from './reached-loom';
 import { WireClosed } from './wire';
@@ -38,6 +39,7 @@ interface MachinesOptions extends LinkingOptions {
   userDataDir: string;
   appVersion: string;
   clock: Clock;
+  update: OwnUpdate;
 }
 
 type MachineCommandName = Extract<keyof Commands, `machines.${string}`>;
@@ -73,6 +75,7 @@ export class Machines {
       'machines.link': (params) => this.link(params),
       'machines.rename': ({ number, name }) => this.inTurn(() => this.rename(number, name)),
       'machines.setAddress': ({ number, address }) => this.inTurn(() => this.setAddress(number, address)),
+      'machines.update': ({ number, working }) => this.update(number, working),
       'machines.remove': ({ number }) => this.inTurn(() => this.remove(number)),
     };
   }
@@ -234,17 +237,27 @@ export class Machines {
     const link = this.store.access.on ? this.store.allowed(key) : undefined;
     if (first.type !== 'hello' || !link) return wire.sendLast({ type: 'refused', reason: 'not-linked' });
     wire.send({ type: 'hello', hello: this.hello() });
-    if (loomToUpdate(this.hello().protocol, first.hello.protocol)) return this.heard(link.number, first.hello);
+    if (loomToUpdate(this.hello().protocol, first.hello.protocol)) {
+      this.heard(link.number, first.hello);
+      return this.updateFor(wire);
+    }
     caller.known();
     this.servedLoom(link.number).serve(wire);
     this.heard(link.number, first.hello);
+  }
+
+  private async updateFor(wire: OwnerWire): Promise<void> {
+    const { update } = this.options;
+    wire.send({ type: 'update', update: update.topic.value });
+    const asked = await wire.next();
+    if (asked.type === 'install') answerInstall(wire, update, asked);
   }
 
   private servedLoom(number: MachineNumber): ServedLoom {
     const known = this.served.get(number);
     if (known) return known;
     const { clock, userDataDir } = this.options;
-    const loom = new ServedLoom(this.api!, clock, userDataDir);
+    const loom = new ServedLoom(this.api!, clock, userDataDir, this.options.update);
     this.served.set(number, loom);
     return loom;
   }
@@ -378,6 +391,13 @@ export class Machines {
     await this.reach(number);
     this.publish();
     return address;
+  }
+
+  private async update(number: MachineNumber, working: number): Promise<void> {
+    const { address } = this.store.get(number);
+    const loom = this.reached.get(number);
+    if (address === null || !loom) throw new UserError('This machine has no access to that one. Link it with a code from there.');
+    await loom.update(Number.isSafeInteger(working) && working > 0 ? working : 0);
   }
 
   private async remove(number: MachineNumber): Promise<void> {

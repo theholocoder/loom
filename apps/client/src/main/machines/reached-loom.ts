@@ -4,7 +4,7 @@ import { UserError } from '../../shared/errors';
 import { commandAccess, topicAccess } from '../../shared/link-access';
 import { sentAsChanges, withListChange, type ListChange } from '../../shared/list-changes';
 import { parseMachineAddress } from '../../shared/machine-address';
-import type { LinkedMachine, LinkState, OfflineReason } from '../../shared/machines';
+import type { LinkedMachine, LinkState, MachineUpdate, OfflineReason } from '../../shared/machines';
 import type { Clock, TimerHandle } from '../clock';
 import { answersWithin, dial, OtherMachine, type LinkedWire } from './dial';
 import type { Identity } from './identity';
@@ -18,6 +18,7 @@ const FIRST_RETRY_MS = 1_000;
 const LONGEST_RETRY_MS = 30_000;
 const STEADY_AFTER_MS = 30_000;
 const INCOMPATIBLE_RETRY_MS = 60_000;
+const INSTALL_ANSWER_WITHIN_MS = 30_000;
 const MAX_LIST_LENGTH = 1_000_000;
 
 interface ReachedLoomOptions {
@@ -60,6 +61,8 @@ export class ReachedLoom implements LinkedLoom {
   private retryTimer: TimerHandle | undefined;
   private offlineTimer: TimerHandle | undefined;
   private stopped = false;
+  private offeredUpdate: MachineUpdate | undefined;
+  private installing: { id: string; working: number; resolve: () => void; reject: (error: Error) => void } | undefined;
 
   constructor(private readonly options: ReachedLoomOptions) {
     this.lostAt = options.clock.now();
@@ -71,7 +74,8 @@ export class ReachedLoom implements LinkedLoom {
 
   get machine(): LinkedMachine {
     const { number, name, address, reachesThis, version } = this.options.link();
-    return { number, name, address, link: this.state, reachesThis, version };
+    const update = this.state.state === 'connected' || this.state.state === 'incompatible' ? this.offeredUpdate : undefined;
+    return { number, name, address, link: this.state, reachesThis, version, ...(update && { update }) };
   }
 
   get features(): ReadonlySet<string> {
@@ -97,6 +101,7 @@ export class ReachedLoom implements LinkedLoom {
     this.clearTimers();
     this.wire?.close();
     this.failCalls(() => this.unlinked());
+    this.installing?.reject(this.unlinked());
     this.subscriptions.clear();
   }
 
@@ -118,7 +123,12 @@ export class ReachedLoom implements LinkedLoom {
       if (attempt.signal.aborted) return wire.close();
       const answeredInTime = answersWithin(HELLO_WITHIN_MS, dialled, clock);
       wire.send({ type: 'hello', hello: hello() });
-      const answer = await wire.next().finally(answeredInTime);
+      const answer = await wire.next().catch((error: unknown) => {
+        answeredInTime();
+        throw error;
+      });
+      if (answer.type === 'hello' && loomToUpdate(hello().protocol, answer.hello.protocol) === 'other') await this.readUpdate(wire);
+      answeredInTime();
       if (attempt.signal.aborted) return wire.close();
       if (answer.type === 'hello') return this.met(wire, answer.hello);
       wire.close();
@@ -128,7 +138,44 @@ export class ReachedLoom implements LinkedLoom {
     }
   }
 
+  private async readUpdate(wire: LinkedWire): Promise<void> {
+    const told = await wire.next().catch(() => undefined);
+    if (told?.type === 'update') this.offeredUpdate = told.update;
+    const { installing } = this;
+    if (told?.type !== 'update' || !installing) return;
+    wire.send({ type: 'install', id: installing.id, working: installing.working });
+    const answer = await wire.next().catch(() => undefined);
+    if (answer?.type === 'installing' && answer.id === installing.id) this.answeredInstall(answer);
+  }
+
+  async update(working: number): Promise<void> {
+    const unreachable = this.unreachable();
+    const updatable = this.wire || (this.state.state === 'incompatible' && this.state.update === 'other');
+    if (!updatable) throw unreachable ?? new UserError(`${this.name} isn't connected. Try again when it is back.`);
+    if (this.installing) throw new UserError(`Loom is already asking ${this.name} to update.`);
+    const id = randomUUID();
+    let timer: TimerHandle | undefined;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        this.installing = { id, working, resolve, reject };
+        timer = this.options.clock.setTimeout(() => reject(new UserError(`${this.name} didn't answer. Check there whether it is updating.`)), INSTALL_ANSWER_WITHIN_MS);
+        if (this.wire) this.wire.send({ type: 'install', id, working });
+        else void this.connect();
+      });
+    } finally {
+      this.options.clock.clearTimeout(timer);
+      this.installing = undefined;
+    }
+  }
+
+  private answeredInstall({ id, refused }: { id: string; refused?: string }): void {
+    if (this.installing?.id !== id) return;
+    if (refused === undefined) this.installing.resolve();
+    else this.installing.reject(new UserError(refused));
+  }
+
   private failed(reason: OfflineReason | undefined): void {
+    this.installing?.reject(new UserError(`${this.name} didn't answer. Check there whether it is updating.`));
     if (reason) this.goOffline(reason);
     else if (this.state.state === 'incompatible' || this.state.state === 'offline') this.setState({ state: 'offline', ...this.since });
     this.retryLater();
@@ -147,6 +194,7 @@ export class ReachedLoom implements LinkedLoom {
       this.clearTimers();
       this.lostAt = this.lastReachedAt = clock.now();
       this.setState({ state: 'incompatible', update });
+      this.options.onChange();
       this.failCalls((call) => (call.sentTo ? this.unanswered(call) : this.unreachable()));
       this.retry(INCOMPATIBLE_RETRY_MS);
       return;
@@ -162,6 +210,11 @@ export class ReachedLoom implements LinkedLoom {
     wire.trust((message) => {
       if (message.type === 'answer') this.answered(message.id, message.answer);
       else if (message.type === 'value') this.published(message.id, message.value);
+      else if (message.type === 'installing') this.answeredInstall(message);
+      else if (message.type === 'update') {
+        this.offeredUpdate = message.update;
+        this.options.onChange();
+      }
       else if (message.type === 'ended') console.warn(`a linked machine refused the topic "${this.subscriptions.get(message.id)?.topic}"`);
     });
     if (wire.closed) return;
@@ -174,6 +227,7 @@ export class ReachedLoom implements LinkedLoom {
     if (this.wire !== wire) return;
     this.wire = undefined;
     if (this.stopped) return;
+    this.installing?.reject(new UserError(`The connection to ${this.name} dropped before it answered. Check there whether it is updating.`));
     const { clock } = this.options;
     this.lostAt = clock.now();
     this.lastReachedAt = wire.heardAt;

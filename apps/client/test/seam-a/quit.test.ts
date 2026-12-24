@@ -54,6 +54,17 @@ describe('quitting', () => {
     expect(window.asked).toHaveLength(2);
   });
 
+  it('closes at once when Loom is agreed to restart while the question is still open', () => {
+    let question: string | null = '1 Session is working: quit and stop it?';
+    const onClose = guardQuit({ question: () => question, confirm: () => new Promise<boolean>(() => {}), quit: () => {} });
+    const prevented: boolean[] = [];
+    const close = () => onClose({ preventDefault: () => prevented.push(true) });
+    close();
+    question = null;
+    close();
+    expect(prevented).toEqual([true]);
+  });
+
   it('asks once when the window is closed again while it is asking', () => {
     const window = closing(() => new Promise<boolean>(() => {}));
     expect(window.close()).toBe(true);

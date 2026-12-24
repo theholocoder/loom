@@ -2,6 +2,7 @@ import type { CommandName, Commands, LoomApi, TopicArgs, TopicName, TopicParams,
 import { UserError } from '../../shared/errors';
 import { THIS_MACHINE, type MachineNumber } from '../../shared/machine-ids';
 import type { Clock } from '../clock';
+import { ClonesElsewhere, type MergedCommand } from './clones-elsewhere';
 import { idsHere, idsOnOwner, type MachineIds, type Translate } from './id-translation';
 import type { LinkedLooms } from './linked-looms';
 import { LinkedMachines } from './linked-machines';
@@ -16,6 +17,7 @@ type AnyInvoke = (command: CommandName, params?: unknown) => Promise<unknown>;
 
 export class MergedApi implements LoomApi {
   private readonly machines: LinkedMachines;
+  private readonly clones: ClonesElsewhere;
   private readonly ownerPanels = new OwnerPanels();
 
   constructor(
@@ -24,9 +26,11 @@ export class MergedApi implements LoomApi {
     clock: Clock,
   ) {
     this.machines = new LinkedMachines(looms, clock);
+    this.clones = new ClonesElsewhere(this, looms);
   }
 
   close(): void {
+    this.clones.close();
     this.machines.close();
   }
 
@@ -34,6 +38,7 @@ export class MergedApi implements LoomApi {
 
   subscribe: LoomApi['subscribe'] = (topic, listener, ...params) => {
     if (topic === 'machinesInView') return this.machines.inView.subscribe(listener as (value: Topics['machinesInView']) => void);
+    if (topic === 'clones') return this.clones.topic.subscribe(listener as (value: Topics['clones']) => void);
     if (Object.hasOwn(LIST_TOPICS, topic)) return this.subscribeList(topic as ListTopic, listener as (list: unknown[]) => void);
     const owner = this.ownerOfTopic(topic, params[0]);
     if (owner === THIS_MACHINE) return this.own.subscribe(topic, listener, ...params);
@@ -47,6 +52,7 @@ export class MergedApi implements LoomApi {
       if (owner !== THIS_MACHINE) throw this.unavailableOn(owner);
       return invokeOwn();
     }
+    if (Object.hasOwn(this.clones.commands, command)) return this.clones.commands[command as MergedCommand](params as never);
     if (!Object.hasOwn(COMMAND_ROUTES, command)) return invokeOwn();
     const route = COMMAND_ROUTES[command as keyof typeof COMMAND_ROUTES] as AnyRoute;
     switch (route.to) {

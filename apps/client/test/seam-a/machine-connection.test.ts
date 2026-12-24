@@ -84,6 +84,7 @@ describe('what a linked machine may use', () => {
     const run = '123e4567-e89b-42d3-a456-426614174000';
     caller.send({ type: 'hello', hello: { protocol: { version: 1, oldest: 1 }, app: '1.0.0', name: 'laptop', features: [], run } });
     expect(await caller.next()).toMatchObject({ type: 'hello' });
+    expect(await caller.next()).toMatchObject({ type: 'update' });
     for (const command of ['dialogs.chooseFolder', 'settings.set', 'sessions.openInTerminal', 'machines.newCode', 'database.restoreLatestSnapshot', 'toString']) {
       caller.send({ type: 'command', id: crypto.randomUUID(), command, params: {} });
       expect(await caller.next()).toMatchObject({ type: 'answer', answer: { error: "This isn't available from another machine.", expected: true } });
