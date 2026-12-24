@@ -5,6 +5,7 @@ import { checkTrueOrFalse } from './checks';
 import { splitCommandLine } from './command-line';
 import { DEFAULT_DATE_SETTINGS, isDateFormat, isHourCycle } from './dates';
 import { UserError } from './errors';
+import { isMachineNumber, type MachineNumber } from './machine-ids';
 import { checkDelegationInstructions } from './nested-sessions';
 import { clampPanelSize, DEFAULT_LAYOUT, isPanelArea, isPanelDimension, isPanelKind, isPanelStack, readLayout, withPanelPlace } from './panels';
 import { DEFAULT_KEYBINDINGS, readKeybindings, remap } from './shortcuts';
@@ -64,6 +65,14 @@ const SETTINGS = {
   groupByProject: checked(false, trueOrFalse('Whether lists are grouped by Project')),
   showEssentials: checked(true, trueOrFalse('Whether Essentials is shown')),
   lastSession: { default: undefined, read: (stored) => (Number.isSafeInteger(stored) ? (stored as number) : undefined) },
+  lastMachines: {
+    default: {},
+    read: (stored) => (isObject(stored) ? Object.fromEntries(Object.entries(stored).filter((entry): entry is [string, MachineNumber] => isMachineNumber(entry[1]))) : {}),
+    change: (change: Record<string, MachineNumber>, current) => {
+      if (!isObject(change) || !Object.values(change).every(isMachineNumber)) throw new Error('The machines last used must be numbers of machines.');
+      return { ...current, ...change };
+    },
+  } satisfies ChangeableSetting<Record<string, MachineNumber>>,
   keybindings: { default: DEFAULT_KEYBINDINGS, read: readKeybindings },
   diffView: whole(DEFAULT_DIFF_VIEW, eachPart(DEFAULT_DIFF_VIEW, trueOrFalse("Each part of the Changes view's layout"))),
   smartNames: checked(DEFAULT_SMART_NAMES, helperModel({ what: 'Smart names', does: 'names new Sessions' })),

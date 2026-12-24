@@ -5,7 +5,7 @@ import { THIS_MACHINE, type MachineNumber } from '../shared/machine-ids';
 import type { MachineInView } from '../shared/machines';
 import { useApi } from './api';
 import { ProjectRemoved, useRemovedProjectIds } from './Archive';
-import { MachineTag, useMachinesInView } from './machines';
+import { MachineTag, useMachinesInView, useMachinesToUpdate } from './machines';
 import { stepIndex } from './Popover';
 import { ProjectAvatar } from './ProjectAvatar';
 import { SearchDialog } from './SearchDialog';
@@ -37,6 +37,7 @@ export function CommandPalette({ actions, sessions, projects, onRun, onOpenSessi
   const [active, setActive] = useState(0);
 
   const machines = useMachinesInView();
+  const toUpdate = useMachinesToUpdate();
   const parsed = parseQuery(query, machines);
   const text = parsed.words.join(' ');
   const shownActions = parsed.filters.length ? [] : actions.filter((action) => action.label.toLowerCase().includes(text));
@@ -188,6 +189,12 @@ export function CommandPalette({ actions, sessions, projects, onRun, onOpenSessi
         )}
         {results === 0 && <div className="muted palette-empty">No match.</div>}
       </div>
+      {!sessionsFirst &&
+        toUpdate.map(({ number, text }) => (
+          <div key={number} className="muted palette-empty" role="note">
+            {text}
+          </div>
+        ))}
       <footer className="palette-foot">
         <span>
           <kbd>↑</kbd>

@@ -53,7 +53,6 @@ export function ProjectSelect({ projects, selected, onChange }: { projects: Proj
       <button ref={trigger} type="button" className="pick select select-compact" title="Project" aria-label="Project" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
         <ProjectAvatar project={selected} size={18} />
         <b>{selected.name}</b>
-        <MachineTag id={selected.id} />
         <ChevronDown className="chev" aria-hidden />
       </button>
       {open && (

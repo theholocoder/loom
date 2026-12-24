@@ -1,4 +1,4 @@
-import type { EnvironmentStatus, Project } from '../shared/api';
+import { helperModelOn, type EnvironmentStatus, type Project } from '../shared/api';
 import { useTopic } from './api';
 import { environmentIsHere } from './machines';
 import type { SelectOption } from './Popover';
@@ -9,7 +9,16 @@ const NONE_OFF: readonly string[] = [];
 
 export function useAgentsOff(environmentId: string | undefined): readonly string[] {
   const off = useTopic('settings')?.agentsOff ?? NONE_OFF;
-  return environmentId === undefined || environmentIsHere(environmentId) ? off : NONE_OFF;
+  const environments = useTopic('environments');
+  if (environmentId === undefined || environmentIsHere(environmentId)) return off;
+  return environments?.find((e) => e.id === environmentId)?.agentsOff ?? NONE_OFF;
+}
+
+export function useSmartNamesOn(environmentId: string | undefined): boolean {
+  const settings = useTopic('settings');
+  const environments = useTopic('environments');
+  if (environmentId !== undefined && !environmentIsHere(environmentId)) return !!environments?.find((e) => e.id === environmentId)?.smartNames;
+  return !!settings && helperModelOn(settings.smartNames, (name) => !settings.agentsOff.includes(name));
 }
 
 export function useAgentOptions(environmentId: string | undefined, picked: string | undefined): SelectOption<string>[] {

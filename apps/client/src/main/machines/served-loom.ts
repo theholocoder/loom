@@ -1,5 +1,5 @@
 import type { CommandName, LoomApi, TopicArgs, TopicName, Unsubscribe } from '../../shared/api';
-import { commandAccess, topicAccess } from '../../shared/link-access';
+import { commandAccess, knowsCommand, knowsTopic, topicAccess } from '../../shared/link-access';
 import { listChange, sentAsChanges, type ListChange } from '../../shared/list-changes';
 import { answer } from '../answer';
 import { isKeptByLoom } from '../sessions/attachments';
@@ -74,6 +74,7 @@ export class ServedLoom {
   }
 
   private async run({ command, params }: CallMessage): Promise<Answer> {
+    if (!knowsCommand(command)) return { error: 'This version of Loom has no such command.', expected: true, unknown: true };
     if (commandAccess(command) !== 'session-machine') return { error: "This isn't available from another machine.", expected: true };
     if (!this.attachesOnlyKeptFiles(params)) return { error: 'Loom refused to attach a file that was not sent to it.', expected: true };
     return answer(this.api, command as CommandName, params);
@@ -105,6 +106,7 @@ function sendAnswer(wire: OwnerWire, id: string, answer: Answer): void {
 }
 
 function subscribe(api: LoomApi, wire: OwnerWire, subscriptions: Map<number, Unsubscribe>, { id, topic: name, params }: Extract<LinkedMessage, { type: 'subscribe' }>): void {
+  if (!knowsTopic(name)) return wire.send({ type: 'ended', id, unknown: true });
   if (subscriptions.has(id) || subscriptions.size >= MAX_SUBSCRIPTIONS || topicAccess(name) !== 'session-machine') return wire.send({ type: 'ended', id });
   const topic = name as TopicName;
   let ended = false;

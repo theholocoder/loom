@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { quitQuestion } from '../../src/main/quit';
 import { loadIdentity } from '../../src/main/machines/identity';
 import type { TranscriptItem } from '../../src/shared/api';
 import { idOnMachine } from '../../src/shared/machine-ids';
@@ -72,6 +73,18 @@ describe('two Looms linked over the network', () => {
     await waitFor(api, 'terminalOutput', ({ data }) => (text += new TextDecoder().decode(data)).includes(`[${workstation.checkout}]`), { id: terminal.id });
     await api.invoke('terminals.close', { id: terminal.id });
     await waitFor(api, 'terminals', (list) => list.length === 0, { sessionId: session.id });
+  });
+
+  it("count a Session started from the other machine in the owner's question before quitting, and nowhere else", async () => {
+    const [laptop, workstation] = [await loom('laptop'), await loom('workstation', [{ chunks: ['Working on it'], hold: 'work' }])];
+    const { number } = await link(laptop, workstation);
+    const { id } = await laptop.api.invoke('sessions.start', { projectId: idOnMachine(number, workstation.project.id), workingCopy: 'checkout', prompt: 'Fix it' });
+    await waitFor(laptop.api, 'transcript', said('Working on it'), { sessionId: id });
+    expect(quitQuestion(now(workstation.ownApi, 'sessions'))).toBe('1 Session is working: quit and stop it?');
+    expect(quitQuestion(now(laptop.ownApi, 'sessions'))).toBeNull();
+    workstation.machine.release('work');
+    await waitFor(laptop.api, 'sessions', waiting(id, 'finished'));
+    expect(quitQuestion(now(workstation.ownApi, 'sessions'))).toBeNull();
   });
 
   it('catch up once the connection is back', async () => {

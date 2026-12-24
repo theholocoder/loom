@@ -70,6 +70,19 @@ describe("Loom's settings", () => {
     expect(await rooted).toMatchObject({ dashboardRange: 30, worktreeRoot: '/srv/worktrees' });
   });
 
+  it('keep the machine last used for each Project across a restart, each apart from the others', async () => {
+    const userDataDir = tempDir('loom-settings-');
+    const db = await openDatabase(userDataDir);
+    const first = await Settings.load(db, () => {}, { agents });
+    await first.run('settings.set', { lastMachines: { 'github.com/acme/billing': 2 } });
+    await first.run('settings.set', { lastMachines: { 'github.com/acme/web': 0 } });
+    await expect(first.run('settings.set', { lastMachines: { 'github.com/acme/web': 'desk' as never } })).rejects.toThrow('The machines last used');
+    await db.destroy();
+    const again = await openDatabase(userDataDir);
+    opened.push(again);
+    expect((await Settings.load(again, () => {}, { agents })).value.lastMachines).toEqual({ 'github.com/acme/billing': 2, 'github.com/acme/web': 0 });
+  });
+
   it('refuse Model prices that are not an object, saying so', async () => {
     const settings = await settingsWith();
 

@@ -1,70 +1,18 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { Commands, EnvironmentStatus, Project, Server, Session } from '../../src/shared/api';
-import { idOnMachine, nameOnMachine } from '../../src/shared/machine-ids';
-import type { MachineInView } from '../../src/shared/machines';
+import type { Commands, Server } from '../../src/shared/api';
+import { nameOnMachine } from '../../src/shared/machine-ids';
 import { DEFAULT_LAYOUT } from '../../src/shared/panels';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { FakeMain } from './fake-main';
+import { addExport, desk, DESK, deskId, environment, fixLogin, here, laptop, LAPTOP, linkedMachine, linkedTo, LOOM_ORIGIN, onMachine, project, session, there } from './linked-looms';
 import { typeIn } from './prompt';
 import { settingsPage } from './settings-page';
 import { openFromSidebar } from './sidebar';
 
 afterEach(cleanup);
-
-const DESK = 1;
-const LAPTOP = 2;
-const desk: MachineInView = { number: DESK, name: 'desk', reconnecting: false };
-const laptop: MachineInView = { number: LAPTOP, name: 'laptop', reconnecting: false };
-
-const LOOM_ORIGIN = 'git@github.com:theholocoder/loom.git';
-
-function project(id: number, name: string, remote?: string, change: Partial<Project> = {}): Project {
-  return {
-    id,
-    name,
-    color: 'blue',
-    defaultAgent: 'OpenCode',
-    branchPrefix: 'loom',
-    checkout: { environmentId: 'native', path: `/home/dev/${name}` },
-    forge: { state: 'available', checking: false, kind: 'github', host: 'github.com', repository: 'theholocoder/loom', ...(remote && { remote }) },
-    ...change,
-  };
-}
-
-function onMachine(machine: number, own: Project): Project {
-  return { ...own, id: idOnMachine(machine, own.id), checkout: { ...own.checkout, environmentId: nameOnMachine(machine, own.checkout.environmentId) } };
-}
-
-let clock = 0;
-beforeEach(() => (clock = 0));
-
-function session(id: number, title: string, change: Partial<Session> = {}): Session {
-  return {
-    id,
-    projectId: 1,
-    title,
-    workingCopy: { kind: 'worktree', path: `/home/dev/worktrees/${id}` },
-    branch: `loom/${id}`,
-    agent: 'OpenCode',
-    status: 'waiting',
-    waitingReason: 'finished',
-    unread: false,
-    createdAt: 1,
-    updatedAt: 1_000 - ++clock,
-    ...change,
-  };
-}
-
-const here = project(1, 'loom', LOOM_ORIGIN);
-const there = onMachine(DESK, project(1, 'loom-on-desk', 'https://github.com/TheHolocoder/loom', { color: 'orange' }));
-const fixLogin = session(7, 'Fix login');
-const deskId = idOnMachine(DESK, 7);
-const addExport = session(deskId, 'Add export', { projectId: there.id });
-
-const environment = (id: string, change: Partial<EnvironmentStatus> = {}): EnvironmentStatus => ({ id, label: 'Linux', state: 'connected', agents: [{ name: 'OpenCode', state: 'ready', path: 'opencode' }], ...change }) as EnvironmentStatus;
 
 type Handlers = ConstructorParameters<typeof FakeMain>[1];
 
@@ -294,6 +242,31 @@ describe('a machine that drops', () => {
     await waitFor(() => expect(main.invoked.find(({ command }) => command === 'sessions.send')?.params).toMatchObject({ id: deskId, prompt: 'And as JSON' }));
   });
 
+  it.each(['before', 'as'] as const)('reads an image of its agent again once connected, when it was opened %s the connection dropped', async (when) => {
+    let connected = when === 'as';
+    let reads = 0;
+    const main = start(
+      { machinesInView: [connected ? desk : { ...desk, reconnecting: true }] },
+      {
+        'sessions.agentImage': () => {
+          reads++;
+          if (!connected || reads === 1) throw new Error('desk is offline.');
+          return new Uint8Array([1]);
+        },
+      },
+    );
+    act(() => main.publish('transcript', [{ kind: 'user', id: 1, text: 'Draw' }, { kind: 'agent', id: 2, text: 'Drawn.', streaming: false, attachments: [{ name: 'home.png', mimeType: 'image/png', size: 3, hash: 'ab'.repeat(32), kept: true }] }], { sessionId: deskId }));
+    openFromSidebar('Add export');
+    if (when === 'as') {
+      expect(await screen.findByText('Image unavailable')).toBeTruthy();
+      act(() => main.publish('machinesInView', [{ ...desk, reconnecting: true }]));
+    } else reads = 1;
+    expect(screen.queryByText('Image unavailable')).toBeNull();
+    connected = true;
+    act(() => main.publish('machinesInView', [desk]));
+    expect(await screen.findByRole('img', { name: 'Preview of home.png' })).toBeTruthy();
+  });
+
   it('brings its Session back with its draft when it was hidden meanwhile', async () => {
     const main = start();
     openFromSidebar('Add export');
@@ -378,12 +351,12 @@ describe('a machine that drops', () => {
 
   it('says so when a new Session’s Project was removed on its machine', async () => {
     const onlyThere = onMachine(DESK, project(4, 'billing', 'git@github.com:acme/billing.git'));
-    const main = start({ projects: [here, onlyThere], sessions: [session(deskId, 'Add export', { projectId: onlyThere.id })] });
+    const main = start({ machines: linkedTo(linkedMachine(desk)), projects: [here, onlyThere], sessions: [session(deskId, 'Add export', { projectId: onlyThere.id })] });
     openFromSidebar('Add export');
     fireEvent.click(inbox().getByRole('button', { name: 'New Session' }));
     await typeIn(composer(), 'Do it');
     act(() => main.publish('projects', [here]));
-    expect(screen.getByText('This Project is no longer on desk. Pick another one.')).toBeTruthy();
+    expect(screen.getByText('desk no longer has this Project. Pick another Project or machine.')).toBeTruthy();
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(true);
   });
 
@@ -401,6 +374,25 @@ describe('a machine that drops', () => {
     expect(screen.getByRole('button', { name: 'Project' }).textContent).toContain('billing');
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(true);
     expect(composer().textContent).toContain('Do it');
+  });
+});
+
+describe('a machine whose Loom is too far apart', () => {
+  const tooOld = linkedMachine(desk, { state: 'incompatible', update: 'other' });
+
+  it('says in the Inbox which one to update, and opens Settings', async () => {
+    const main = start({ sessions: [fixLogin], projects: [here], machinesInView: [], machines: linkedTo(tooOld) });
+    fireEvent.click(inbox().getByRole('button', { name: 'Update Loom on desk to use it from here.' }));
+    expect(await screen.findByRole('region', { name: 'Linked machines' })).toBeTruthy();
+    act(() => main.publish('machines', linkedTo(linkedMachine(desk, { state: 'incompatible', update: 'this' }))));
+    expect(inbox().getByRole('button', { name: 'Update Loom on this machine to use desk.' })).toBeTruthy();
+    act(() => main.publish('machines', linkedTo(linkedMachine(desk))));
+    expect(inbox().queryByRole('button', { name: /^Update Loom/ })).toBeNull();
+  });
+
+  it('says it where its Sessions are searched', () => {
+    start({ sessions: [fixLogin], projects: [here], machinesInView: [], machines: linkedTo(tooOld) });
+    expect(openPalette('Add export').getByText('Update Loom on desk to use it from here.')).toBeTruthy();
   });
 });
 

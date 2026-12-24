@@ -15,6 +15,13 @@ export interface LinkedMachine {
   link: LinkState | null;
   version?: string;
   reachesThis: boolean;
+  features?: string[];
+  lacksSome?: true;
+  notSeenYet?: true;
+}
+
+export function updateNeeded(update: Extract<LinkState, { state: 'incompatible' }>['update'], name: string): string {
+  return update === 'this' ? `Update Loom on this machine to use ${name}.` : `Update Loom on ${name} to use it from here.`;
 }
 
 export type CodeEnd = 'used' | 'expired' | 'tries';

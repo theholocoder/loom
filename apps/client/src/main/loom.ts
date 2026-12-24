@@ -198,7 +198,14 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     const settled = work.catch(() => {}).finally(() => background.delete(settled));
     background.add(settled);
   };
-  const publishEnvironments = () => environments.set([...environmentsById.values()].map((e) => e.status));
+  let sessionSettings: Pick<EnvironmentStatus, 'agentsOff' | 'smartNames'> = {};
+  const publishEnvironments = () => environments.set([...environmentsById.values()].map((e) => ({ ...e.status, ...sessionSettings })));
+  const publishSessionSettings = ({ agentsOff, smartNames }: SettingsValues) => {
+    const next = { ...(agentsOff.length > 0 && { agentsOff }), ...(helperModelOn(smartNames, (agent) => !agentsOff.includes(agent)) && { smartNames: true as const }) };
+    if (JSON.stringify(next) === JSON.stringify(sessionSettings)) return;
+    sessionSettings = next;
+    publishEnvironments();
+  };
   const watchEnvironment = () => {
     let wasConnected = false;
     let lastState: EnvironmentStatus['state'] | undefined;
@@ -332,6 +339,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     db,
     (value) => {
       settings.set(value);
+      publishSessionSettings(value);
       panels.republish();
     },
     {
@@ -352,6 +360,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
   );
   updates.setPreReleases(settingsService.value.preReleases);
   const settings = new Topic<SettingsValues>(settingsService.value);
+  publishSessionSettings(settingsService.value);
   const firstReady = (statuses: AgentStatus[]) => agents.all().find(({ name }) => agentOn(name) && statuses.some((status) => status.name === name && status.state === 'ready'))?.name;
   let adoptingDefaultAgent: Promise<void> | undefined;
   const adoptFirstReady = () => {
@@ -490,7 +499,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     ask: (id, site) => sessionService.askSite(id, site),
   });
   const browser = new Browser({ engine: options.browser, on: () => settingsService.value.browser, session: sessionOf, sites });
-  const attachments = new Attachments(options.userDataDir);
+  const attachments = new Attachments(options.userDataDir, options.clock);
   await attachments.clearUploads().catch((error: unknown) => console.warn('could not clear the unfinished uploads:', error));
   const browserTools = new BrowserTools({
     browser,
@@ -958,6 +967,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     api,
     close: async () => {
       await machines.stop();
+      attachments.close();
       unwatchFirstReady();
       await adoptingDefaultAgent;
       updates.stop();

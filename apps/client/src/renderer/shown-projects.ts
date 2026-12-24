@@ -34,6 +34,18 @@ export function groupIdOf({ id, groupId }: Pick<ShownProject, 'id' | 'groupId'>)
   return groupId ?? id;
 }
 
+export function sharedIdentity(project: Project, projects: Project[]): string | null {
+  const identity = identityOf(project);
+  const isSecondHere = projects.some((other) => other.id < project.id && machineOf(other.id) === machineOf(project.id) && identityOf(other) === identity);
+  return isSecondHere ? null : identity;
+}
+
+export function sameProject(project: ShownProject, projects: ShownProject[]): ShownProject[] {
+  const identity = sharedIdentity(project, projects);
+  const listed = projects.find(({ id }) => id === project.id) ?? (identity === null ? undefined : projects.find((other) => identityOf(other) === identity));
+  return listed ? projects.filter((other) => groupIdOf(other) === groupIdOf(listed)) : [];
+}
+
 export function onePerGroup(projects: ShownProject[]): ShownProject[] {
   return projects.filter(({ groupId }) => groupId === undefined);
 }
