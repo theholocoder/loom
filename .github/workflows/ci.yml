@@ -55,24 +55,6 @@ jobs:
         env:
           LOOM_SMOKE_HEADLESS: ${{ runner.os == 'Linux' && '1' || '' }}
 
-      - name: Temporary, find the alert crash
-        if: always() && runner.os == 'Windows'
-        shell: bash
-        working-directory: apps/client
-        run: |
-          set +e
-          for run in $(seq 40); do
-            for mode in captured captured-ended; do MODE=$mode timeout 150 node_modules/electron/dist/electron.exe e2e/alert-crash-probe.cjs > probe.log 2>&1; echo "PROBE $mode $run exit $? rounds $(grep -c rounds probe.log)"; done
-          done
-          stress() {
-            DEBUG=pw:browser npx playwright test e2e/browser.spec.ts -g "answer an alert" --fully-parallel --workers=4 --repeat-each=160 --reporter=line > stress.log 2>&1
-            echo "STRESS $1: $(grep -oE 'exitCode=[^,]*' stress.log | sort | uniq -c | tr '\n' ' ')"
-            grep -E "^ +[0-9]+ (passed|failed)" stress.log
-            grep -E "Error:|^ +> [0-9]+ \|" stress.log | grep -v OpenCode | sort | uniq -c | head -20
-          }
-          stress final
-          exit 1
-
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@v4

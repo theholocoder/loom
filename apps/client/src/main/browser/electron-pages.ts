@@ -327,7 +327,7 @@ class ElectronPage implements Page {
 
   private endRenderer(): Promise<void> {
     void this.alerts.leave();
-    // On Windows, Electron can crash when a page's process ends while its frames are captured.
+    // Likely, not confirmed: Electron crashed on Windows because a page's process ended while its frames were captured.
     this.contents.endFrameSubscription();
     return new Promise((ended) => {
       this.contents.once('render-process-gone', () => ended());
