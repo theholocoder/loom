@@ -119,9 +119,11 @@ export function CloneView({ clone, project, askBackToForm, onBackToForm, onLeave
         </h1>
       </div>
       <div className="chat setup-chat">
-        <div className="msg user">
-          <div className="bubble">{clone.prompt}</div>
-        </div>
+        {clone.prompt && (
+          <div className="msg user">
+            <div className="bubble">{clone.prompt}</div>
+          </div>
+        )}
         <section className={failed ? 'setup-card failed' : 'setup-card'} aria-label="Setup">
           <h4>
             {failed ? <ProgressIcon clone={clone} /> : <FolderDown className="sm" />}

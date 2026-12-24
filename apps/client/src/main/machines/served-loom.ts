@@ -27,6 +27,7 @@ export class ServedLoom {
     private readonly clock: Clock,
     private readonly userDataDir: string,
     private readonly update: OwnUpdate,
+    private readonly stillAllowed: () => boolean,
   ) {}
 
   serve(wire: OwnerWire): void {
@@ -49,7 +50,7 @@ export class ServedLoom {
         case 'subscribe':
           return subscribe(this.api, wire, subscriptions, message);
         case 'install':
-          return answerInstall(wire, this.update, message);
+          return answerInstall(wire, this.update, message, this.stillAllowed);
         case 'unsubscribe':
           subscriptions.get(message.id)?.();
           return void subscriptions.delete(message.id);
@@ -102,9 +103,9 @@ export class ServedLoom {
   }
 }
 
-export function answerInstall(wire: OwnerWire, update: OwnUpdate, { id, working }: Extract<LinkedMessage, { type: 'install' }>): void {
+export function answerInstall(wire: OwnerWire, update: OwnUpdate, { id, working }: Extract<LinkedMessage, { type: 'install' }>, stillAllowed: () => boolean): void {
   try {
-    update.install(working);
+    update.install(working, stillAllowed);
     wire.send({ type: 'installing', id });
   } catch (error) {
     wire.send({ type: 'installing', id, refused: (error as Error).message });

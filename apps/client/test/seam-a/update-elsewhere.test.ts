@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { loadIdentity } from '../../src/main/machines/identity';
 import type { Session } from '../../src/shared/api';
 import { UserError } from '../../src/shared/errors';
+import { UPDATE_CHECK_INTERVAL_MS } from '../../src/main/updates';
 import { ManualClock, until, waitFor } from './harness';
 import { cableTo, linkIs, linkTwo, showCode, startMachine, stranger, type TestMachine, type TestMachineOptions } from './loopback-links';
 import { StandInUpdater } from './stand-in-updater';
@@ -103,6 +104,36 @@ describe('a linked machine that has not downloaded an update', () => {
     updater.answer(null);
     await laptop.until(({ linked: [machine] }) => machine?.update?.problem !== undefined);
     expect(seen(laptop)).toEqual({ state: 'none', working: 0, problem: "Loom found no newer version there. If there is one, check that machine's internet connection." });
+    expect(updater.installs).toEqual([]);
+  });
+
+  it('drops what it said once there is one', async () => {
+    const updater = new StandInUpdater();
+    const { clock, laptop } = await linked({ updater });
+    updater.answer(null);
+    await update(laptop);
+    await until(() => updater.checks.length === 1);
+    updater.answer(null);
+    await laptop.until(({ linked: [machine] }) => machine?.update?.problem !== undefined);
+    clock.advance(UPDATE_CHECK_INTERVAL_MS);
+    await until(() => updater.checks.length === 1);
+    updater.answer('2.0.0');
+    await laptop.until(({ linked: [machine] }) => machine?.update?.state === 'ready');
+    expect(seen(laptop)).toEqual({ state: 'ready', version: '2.0.0', working: 0 });
+  });
+
+  it.each([
+    ['removed', ({ machines }: TestMachine) => machines.commands['machines.remove']({ number: 1 })],
+    ['refused access', ({ machines }: TestMachine) => machines.commands['machines.setAccess']({ on: false })],
+  ])('installs nothing for a machine %s while it downloaded', async (_, revoke) => {
+    const updater = new StandInUpdater();
+    const { laptop, workstation } = await linked({ updater });
+    updater.answer(null);
+    await update(laptop, 9);
+    await until(() => updater.checks.length === 1);
+    await revoke(workstation);
+    updater.answer('2.0.0');
+    await until(() => workstation.update.topic.value.state === 'ready');
     expect(updater.installs).toEqual([]);
   });
 

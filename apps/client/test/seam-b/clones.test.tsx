@@ -268,6 +268,19 @@ describe('the form for a Project to clone', () => {
     await waitFor(() => expect(main.calls('clones.start')).toMatchObject([{ files: [] }]));
   });
 
+  it('looks again when asked, once the user mended what was wrong', async () => {
+    let mended = false;
+    start({}, { 'projects.cloneSource': () => (mended ? { url: LOOM_ORIGIN } : Promise.reject(new Error('Loom clones over https or ssh only.'))) });
+    startNewSession();
+    pickMachine('desk');
+    typeIn(composer(), 'Do it');
+    await form().findByText('Loom clones over https or ssh only.');
+    mended = true;
+    fireEvent.click(form().getByRole('button', { name: 'Look again' }));
+    await ready();
+    expect(folder().value).toBe(SUGGESTED);
+  });
+
   it('waits for the list of ignored files', async () => {
     let list = (_: { entries: [] }) => {};
     start({}, { 'projects.ignoredFiles': () => new Promise((resolve) => (list = resolve)) });
@@ -479,6 +492,12 @@ describe('a clone', () => {
     fireEvent.click(page().getByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(main.calls('clones.dismiss')).toEqual([{ id: 'c1' }]));
     await waitFor(() => expect(screen.queryByRole('main', { name: 'Clone' })).toBeNull());
+  });
+
+  it('shows no empty message when its Session starts from an issue alone', async () => {
+    const main = await cloning();
+    act(() => main.publish('clones', [clone({ state: 'cloning', phase: 'preparing' }, { prompt: '' })]));
+    expect(screen.getByRole('main', { name: 'Clone' }).querySelector('.bubble')).toBeNull();
   });
 
   it('is found again by its folder when its Project is gone', () => {

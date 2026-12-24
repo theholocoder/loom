@@ -243,7 +243,7 @@ export class Machines {
       return this.updateFor(caller);
     }
     caller.known();
-    this.servedLoom(link.number).serve(wire);
+    this.servedLoom(link.number, key).serve(wire);
     this.heard(link.number, first.hello);
   }
 
@@ -256,14 +256,14 @@ export class Machines {
     wire.send({ type: 'update', update: update.topic.value });
     const asked = await wire.next();
     if (!this.allowed(key)) return wire.sendLast({ type: 'refused', reason: 'not-linked' });
-    if (asked.type === 'install') answerInstall(wire, update, asked);
+    if (asked.type === 'install') answerInstall(wire, update, asked, () => !!this.allowed(key));
   }
 
-  private servedLoom(number: MachineNumber): ServedLoom {
+  private servedLoom(number: MachineNumber, key: PublicKey): ServedLoom {
     const known = this.served.get(number);
     if (known) return known;
     const { clock, userDataDir } = this.options;
-    const loom = new ServedLoom(this.api!, clock, userDataDir, this.options.update);
+    const loom = new ServedLoom(this.api!, clock, userDataDir, this.options.update, () => !!this.allowed(key));
     this.served.set(number, loom);
     return loom;
   }

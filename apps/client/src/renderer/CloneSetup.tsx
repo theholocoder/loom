@@ -26,6 +26,7 @@ export interface CloneSetup {
   folder: Loaded<CloneFolder>;
   ignored: Loaded<IgnoredFiles>;
   held: boolean;
+  lookAgain: () => void;
   destination: () => Pick<CloneElsewhereParams, 'environmentId' | 'url' | 'path' | 'files'>;
 }
 
@@ -54,12 +55,13 @@ function useLoaded<T>(key: string | undefined, load: () => Promise<T>, settlesIn
 export function useCloneSetup(project: Project | undefined, pick: ClonePick | undefined, ticks: Ticks, reachable: boolean): CloneSetup {
   const api = useApi();
   const id = pick && reachable ? project?.id : undefined;
-  const sourceKey = id === undefined ? undefined : String(id);
+  const [looks, setLooks] = useState(0);
+  const sourceKey = id === undefined ? undefined : `${looks}:${id}`;
   const source = useLoaded(sourceKey, () => api.invoke('projects.cloneSource', { id: id! }));
   const ignored = useLoaded(sourceKey, () => api.invoke('projects.ignoredFiles', { id: id! }));
   const url = source && 'value' in source ? source.value.url : undefined;
   const typed = pick?.path?.trim();
-  const folderKey = pick && url !== undefined && typed !== '' ? JSON.stringify([pick.environmentId, url, typed]) : undefined;
+  const folderKey = pick && url !== undefined && typed !== '' ? JSON.stringify([looks, pick.environmentId, url, typed]) : undefined;
   const folder = useLoaded(
     folderKey,
     () => api.invoke('projects.cloneFolder', { environmentId: pick!.environmentId, url: url!, ...(typed !== undefined && { path: typed }) }),
@@ -71,6 +73,7 @@ export function useCloneSetup(project: Project | undefined, pick: ClonePick | un
     folder,
     ignored,
     held: pick !== undefined && (!free || !ignored),
+    lookAgain: () => setLooks((n) => n + 1),
     destination: () => ({
       environmentId: pick!.environmentId,
       url: url!,
@@ -81,7 +84,7 @@ export function useCloneSetup(project: Project | undefined, pick: ClonePick | un
 }
 
 export function CloneRows({ pick, ticks, setup, machineName, inWorktree, onChange, onTicks }: { pick: ClonePick; ticks: Ticks; setup: CloneSetup; machineName: string; inWorktree: boolean; onChange: (pick: ClonePick) => void; onTicks: (ticks: Ticks) => void }) {
-  const { source, folder, ignored } = setup;
+  const { source, folder, ignored, lookAgain } = setup;
   const machine = machineOfName(pick.environmentId);
   const environments = useTopic('environments')?.filter(({ id }) => machineOfName(id) === machine) ?? [];
   const noteId = useId();
@@ -122,10 +125,19 @@ export function CloneRows({ pick, ticks, setup, machineName, inWorktree, onChang
       {problem && (
         <div className="setup-note err" role="alert" id={noteId}>
           <ErrorText text={problem} />
+          <LookAgain onClick={lookAgain} />
         </div>
       )}
-      {source && 'value' in source && <IgnoredFilesRow ignored={ignored} inWorktree={inWorktree} isTicked={(entry) => isTicked(ticks, entry)} onTick={(path, on) => onTicks({ ...ticks, [path]: on })} />}
+      {source && 'value' in source && <IgnoredFilesRow ignored={ignored} onLookAgain={lookAgain} inWorktree={inWorktree} isTicked={(entry) => isTicked(ticks, entry)} onTick={(path, on) => onTicks({ ...ticks, [path]: on })} />}
     </>
+  );
+}
+
+function LookAgain({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick}>
+      Look again
+    </button>
   );
 }
 
@@ -137,7 +149,7 @@ function problemOf({ path }: ClonePick, { source, folder }: CloneSetup): string 
   return undefined;
 }
 
-function IgnoredFilesRow({ ignored, inWorktree, isTicked, onTick }: { ignored: Loaded<IgnoredFiles>; inWorktree: boolean; isTicked: (entry: IgnoredEntry) => boolean; onTick: (path: string, on: boolean) => void }) {
+function IgnoredFilesRow({ ignored, onLookAgain, inWorktree, isTicked, onTick }: { ignored: Loaded<IgnoredFiles>; onLookAgain: () => void; inWorktree: boolean; isTicked: (entry: IgnoredEntry) => boolean; onTick: (path: string, on: boolean) => void }) {
   if (ignored && 'value' in ignored && ignored.value.entries.length === 0) return null;
   return (
     <>
@@ -149,6 +161,7 @@ function IgnoredFilesRow({ ignored, inWorktree, isTicked, onTick }: { ignored: L
       ) : 'error' in ignored ? (
         <div className="setup-note err" role="alert">
           <ErrorText text={`Loom couldn't list the files git ignores, so none is sent: ${ignored.error}`} />
+          <LookAgain onClick={onLookAgain} />
         </div>
       ) : (
         <div className="clone-files">

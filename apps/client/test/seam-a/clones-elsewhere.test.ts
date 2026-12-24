@@ -9,7 +9,7 @@ import { StandInLoom } from './loopback-links';
 
 const workstation = (state: 'connected' | 'connecting') => ({ machine: { number: 1, name: 'workstation', link: { state } }, features: new Set(['clone']) }) as unknown as LinkedLoom;
 
-async function cloned(files: CloneElsewhereParams['files'] = [], more: StandInLoom['commands'] = {}, begins = files.length === 0) {
+async function cloned(files: CloneElsewhereParams['files'] = [], more: StandInLoom['commands'] = {}, { begins = files.length === 0 } = {}) {
   const loom = new StandInLoom();
   const looms = new Topic<readonly LinkedLoom[]>([workstation('connected')]);
   let sessionStarts!: (session: { id: number }) => void;
@@ -70,7 +70,7 @@ describe('a folder of ignored files to send', () => {
 
 describe('the address of a clone', () => {
   it('is the one shown, or nothing is cloned', async () => {
-    const { clones, loom, is } = await cloned([], { 'projects.cloneSource': () => ({ url: 'git@fixture.test:other.git' }) }, false);
+    const { clones, loom, is } = await cloned([], { 'projects.cloneSource': () => ({ url: 'git@fixture.test:other.git' }) }, { begins: false });
     await is('failed');
     expect(clones.topic.value[0]).toMatchObject({ error: "The Project's origin changed to git@fixture.test:other.git. Go back to the form to clone from there." });
     expect(loom.invoked.some(({ command }) => command === 'projects.clone')).toBe(false);

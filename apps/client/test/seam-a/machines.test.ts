@@ -172,7 +172,7 @@ describe('a linked machine on a slow connection', () => {
       trust: (listener: typeof receive) => (receive = listener),
       close: () => {},
     };
-    new ServedLoom(loom.api, new ManualClock(), tempDir('loom-uploads-'), new OwnUpdate(new Updates(undefined, new ManualClock()), 'package')).serve(wire as unknown as OwnerWire);
+    new ServedLoom(loom.api, new ManualClock(), tempDir('loom-uploads-'), new OwnUpdate(new Updates(undefined, new ManualClock()), 'package'), () => true).serve(wire as unknown as OwnerWire);
     receive({ type: 'subscribe', id: 1, topic: 'sessions' });
     receive({ type: 'subscribe', id: 2, topic: 'terminalOutput', params: { id: 7 } });
     receive({ type: 'subscribe', id: 3, topic: 'transcript', params: { sessionId: 7 } });
