@@ -1229,6 +1229,7 @@ input.toggle:disabled { cursor: not-allowed; }
 .linked-machines td { vertical-align: top; }
 .linked-machines .setting-form { align-items: flex-start; }
 .linked-machines .text-setting { width: 17ch; }
+.linked-machines td:nth-child(2) .text-setting { width: calc(21ch + 18px); }
 .linked-machines .row { align-items: flex-start; }
 @container (max-width: 640px) {
   .settings-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
