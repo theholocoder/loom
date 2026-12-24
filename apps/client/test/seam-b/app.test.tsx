@@ -78,6 +78,18 @@ describe('Settings: worktrees', () => {
     await waitFor(() => expect(main.invoked.filter((i) => i.command === 'settings.set')).toEqual([{ command: 'settings.set', params: { worktreeRoot: '/srv/worktrees' } }]));
   });
 
+  it('keeps the folder new clones go to, ~/loom/projects by default', async () => {
+    const main = new FakeMain();
+    openSettings(main);
+    const input = screen.getByRole('textbox', { name: 'Projects folder' }) as HTMLInputElement;
+    expect(input.value).toBe('~/loom/projects');
+
+    fireEvent.change(input, { target: { value: '~/code' } });
+    fireEvent.blur(input);
+
+    await waitFor(() => expect(main.calls('settings.set')).toEqual([{ projectsRoot: '~/code' }]));
+  });
+
   it('says why a worktree root was refused', async () => {
     const input = openSettings(
       new FakeMain({}, {

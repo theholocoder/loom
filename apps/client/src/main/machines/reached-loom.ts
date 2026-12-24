@@ -170,8 +170,11 @@ export class ReachedLoom implements LinkedLoom {
 
   private answeredInstall({ id, refused }: { id: string; refused?: string }): void {
     if (this.installing?.id !== id) return;
-    if (refused === undefined) this.installing.resolve();
-    else this.installing.reject(new UserError(refused));
+    if (refused !== undefined) return this.installing.reject(new UserError(refused));
+    this.installing.resolve();
+    if (this.wire || !this.offeredUpdate) return;
+    this.offeredUpdate = { state: this.offeredUpdate.state === 'ready' ? 'restarting' : 'checking', working: this.offeredUpdate.working };
+    this.options.onChange();
   }
 
   private failed(reason: OfflineReason | undefined): void {

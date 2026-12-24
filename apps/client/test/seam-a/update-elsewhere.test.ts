@@ -114,6 +114,7 @@ describe('a linked machine that is too old to work with this one', () => {
     updater.answer('2.0.0');
     await update(laptop);
     expect(updater.installs).toEqual([{ agreed: true }]);
+    expect(seen(laptop)).toEqual({ state: 'restarting', working: 0 });
   });
 
   it('refuses in plain words when it runs a package', async () => {

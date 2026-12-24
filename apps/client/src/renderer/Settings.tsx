@@ -1,5 +1,5 @@
 import { withoutUndefined } from '../shared/objects';
-import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, Download, FileDiff, FlaskConical, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, Laptop, Link, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, Star, TriangleAlert, WandSparkles, X, type LucideIcon } from 'lucide-react';
+import { Archive, Bell, Bot, CalendarClock, CircleCheckBig, Coins, CirclePause, CircleX, CodeXml, Download, FileDiff, FlaskConical, FolderDown, FolderTree, FolderX, GitBranch, Hourglass, Keyboard, Laptop, Link, LoaderCircle, MessageSquarePlus, MessagesSquare, Palette, Pencil, Play, RotateCcw, RotateCw, Search, SearchX, Server, ShieldAlert, Star, TriangleAlert, WandSparkles, X, type LucideIcon } from 'lucide-react';
 import { Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { agentWarning } from '../shared/agent-warnings';
 import { APPROVAL_CATEGORIES, APPROVAL_MODES, MAX_AUTO_PROMPTS, type AgentState, type AgentStatus, type HelperModelSettings, type ApprovalCategory, type ApprovalMode, type ApprovalSetting, type EnvironmentState, type EnvironmentStatus, type LoomApi, type NotificationKind, type Settings as SettingsValues } from '../shared/api';
@@ -689,6 +689,11 @@ function WorktreeRoot({ label }: { label: string }) {
   return <TextSetting label={label} stored={stored} placeholder="~/loom/worktrees" save={(api, worktreeRoot) => api.invoke('settings.set', { worktreeRoot }).then((s) => s.worktreeRoot)} />;
 }
 
+function ProjectsFolder({ label }: { label: string }) {
+  const stored = useTopic('settings')?.projectsRoot ?? '';
+  return <TextSetting label={label} stored={stored} placeholder="~/loom/projects" save={(api, projectsRoot) => api.invoke('settings.set', { projectsRoot }).then((s) => s.projectsRoot)} />;
+}
+
 function EditorCommand({ label }: { label: string }) {
   const stored = useTopic('settings')?.editorCommand ?? '';
   return <TextSetting label={label} stored={stored} placeholder="code" save={(api, editorCommand) => api.invoke('settings.set', { editorCommand }).then((s) => s.editorCommand)} />;
@@ -1016,6 +1021,26 @@ const SECTIONS: SettingsSection[] = [
         keywords: 'folder directory path git',
         wide: true,
         Control: WorktreeRoot,
+      },
+    ],
+  },
+  {
+    id: 'clones',
+    title: 'Clones',
+    icon: FolderDown,
+    page: GIT_PAGE,
+    settings: [
+      {
+        title: 'Projects folder',
+        description: (
+          <>
+            A Project cloned on this machine goes here, in a folder named after its repository, unless you pick another. <span className="tech">~</span> is your home in the
+            Environment it is cloned in.
+          </>
+        ),
+        keywords: 'folder directory path git clone linked machine',
+        wide: true,
+        Control: ProjectsFolder,
       },
     ],
   },
