@@ -455,6 +455,22 @@ describe('what the picked machine offers', () => {
     expect(await started(main)).toMatchObject({ projectId: there.id, agent: 'OpenCode', model: 'big' });
   });
 
+  it('keeps the model picked there on the way back, over the agent picked before', async () => {
+    const main = start(
+      { environments: [environment('native', { agents: agents('OpenCode', 'Codex') }), environment(nameOnMachine(DESK, 'native'))] },
+      { 'projects.models': () => [model('big')] },
+    );
+    startNewSession();
+    fireEvent.click(form().getByRole('button', { name: 'Agent' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Codex' }));
+    typeIn(composer(), 'Do it');
+    pickMachine('desk');
+    fireEvent.click(form().getByRole('button', { name: /^Agent options/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'big' }));
+    pickMachine('This machine');
+    expect(await started(main)).toMatchObject({ projectId: here.id, agent: 'OpenCode', model: 'big' });
+  });
+
   it('is still checked when the form is left meanwhile', async () => {
     let answer: (models: ModelChoice[]) => void = () => {};
     const main = start({}, { 'projects.models': ({ id }) => (id === here.id ? [model('big')] : new Promise((resolve) => (answer = resolve))) });

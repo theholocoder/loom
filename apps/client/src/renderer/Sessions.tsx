@@ -371,7 +371,7 @@ export function NewSession({
   const [modelAgent, setModelAgent] = useState(restored?.modelAgent ?? restored?.agent);
   const [primaryAgentPick, setPickedPrimaryAgent] = useState<AgentPicks['primaryAgent']>(restored?.primaryAgent);
   const agentOfPicks = modelPick !== undefined || effortPick !== undefined ? modelAgent : primaryAgentPick?.agent;
-  const agent = agentAmong(readyAgents, pickedAgent ?? agentOfPicks, agentsOff.includes(chosen?.defaultAgent ?? '') ? undefined : chosen?.defaultAgent);
+  const agent = agentAmong(readyAgents, agentOfPicks ?? pickedAgent, agentsOff.includes(chosen?.defaultAgent ?? '') ? undefined : chosen?.defaultAgent);
   const agentName = agent ?? 'the agent';
   const defaultPick = agent !== undefined && agent === chosen?.defaultAgent ? chosen.defaultModel : undefined;
   const models = useCheckoutModels(chosen?.id, agent);
