@@ -14,6 +14,7 @@ describe('the address a Project is cloned from', () => {
     ['ssh://git%3Ahunter2@git.example.com/app.git', 'ssh://git@git.example.com/app.git'],
     ['ssh://git@[::1]:2222/app.git', 'ssh://git@[::1]:2222/app.git'],
     ['git@github.com:acme/app.git\n', 'git@github.com:acme/app.git'],
+    ['git:acme/app.git', 'git:acme/app.git'],
     ['github.com:acme/app.git', 'github.com:acme/app.git'],
   ])('%s leaves the machine as %s', (origin, sent) => {
     expect(cloneUrl(origin)).toBe(sent);

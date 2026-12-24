@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Commands, LoomApi } from '../../shared/api';
+import type { Commands, LoomApi, Project } from '../../shared/api';
 import type { CloneElsewhere, CloneElsewhereParams, CloneElsewhereState, ProjectClone } from '../../shared/clones';
 import { UserError } from '../../shared/errors';
 import { machineOf, machineOfName, nameOnMachine, THIS_MACHINE, type MachineNumber } from '../../shared/machine-ids';
@@ -105,13 +105,14 @@ export class ClonesElsewhere {
     const { url } = await this.steadily([source], signal, () => this.api.invoke('projects.cloneSource', { id: params.projectId }));
     const files = await this.filesToCopy(job, signal);
     const project = await this.project(params.projectId);
+    const known = new Set((await this.projectsThere(job, signal)).map(({ id }) => id));
     try {
       await this.steadily([target], signal, () => this.api.invoke('projects.clone', { id, url, environmentId: params.environmentId, path: params.path, project, awaitsFiles: files.length > 0 }));
-      if (files.length === 0) return await this.whenDone(job, id, url, signal);
+      if (files.length === 0) return await this.whenDone(job, id, known, signal);
       await this.reaches(job, id, signal, (clone) => clone.state === 'awaiting-files' || undefined);
       await this.copy(job, id, files, signal);
       await this.steadily([target], signal, () => this.api.invoke('projects.finishClone', { id }));
-      return await this.whenDone(job, id, url, signal);
+      return await this.whenDone(job, id, known, signal);
     } catch (error) {
       this.cancelThere(target, id);
       throw error;
@@ -163,22 +164,24 @@ export class ClonesElsewhere {
     }
   }
 
-  private async whenDone(job: Job, id: string, url: string, signal: AbortSignal): Promise<number> {
+  private async whenDone(job: Job, id: string, known: ReadonlySet<number>, signal: AbortSignal): Promise<number> {
     try {
       return await this.reaches(job, id, signal, (clone) => (clone.state === 'done' ? clone.projectId : undefined));
     } catch (error) {
-      const finished = error instanceof CloneGone ? await this.projectCloned(job, url, signal) : undefined;
+      const finished = error instanceof CloneGone ? await this.projectCloned(job, known, signal) : undefined;
       if (finished === undefined) throw error;
       return finished;
     }
   }
 
-  private projectCloned({ target, params: { environmentId, path } }: Job, url: string, signal: AbortSignal): Promise<number | undefined> {
-    return this.steadily([target], signal, async () => {
-      const folder = await this.api.invoke('projects.cloneFolder', { environmentId, url, path });
-      const place = folder.path.replaceAll('\\', '/');
-      return (await this.api.invoke('projects.list')).find(({ checkout }) => checkout.environmentId === environmentId && checkout.path === place)?.id;
-    });
+  private async projectCloned(job: Job, known: ReadonlySet<number>, signal: AbortSignal): Promise<number | undefined> {
+    const folder = folderName(job.params.path);
+    return (await this.projectsThere(job, signal)).find(({ id, checkout }) => !known.has(id) && folderName(checkout.path) === folder)?.id;
+  }
+
+  private async projectsThere({ target, params: { environmentId } }: Job, signal: AbortSignal): Promise<Project[]> {
+    const projects = await this.steadily([target], signal, () => this.api.invoke('projects.list'));
+    return projects.filter(({ checkout }) => checkout.environmentId === environmentId);
   }
 
   private reaches<T>(job: Job, id: string, signal: AbortSignal, wanted: (clone: ProjectClone) => T | undefined): Promise<T> {
@@ -279,6 +282,10 @@ export class ClonesElsewhere {
     const away = state.state === 'failed' || state.state === 'started' ? undefined : [target, source].find((machine) => !this.isConnected(machine));
     return { id, projectId, environmentId, path, ...(leftOut.length > 0 && { leftOut }), ...(away !== undefined && { reconnecting: this.nameOf(away) }), ...state } as CloneElsewhere;
   }
+}
+
+function folderName(path: string): string {
+  return path.split(/[/\\]/).filter(Boolean).at(-1) ?? '';
 }
 
 function untilAborted<T>(signal: AbortSignal, wait: (resolve: (value: T) => void, reject: (error: Error) => void) => () => void): Promise<T> {

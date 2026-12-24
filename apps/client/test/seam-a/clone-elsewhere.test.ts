@@ -191,6 +191,10 @@ describe('a Project missing on a linked machine', () => {
 
   it('goes on with a clone that finished before Loom restarted there', async () => {
     const { laptop, workstation, ssh, cable, port, start } = await apart();
+    if (!onWindows) {
+      mkdirSync(join(workstation.machine.home, 'loom'));
+      symlinkSync(tempDir('loom-other-disk-'), join(workstation.machine.home, 'loom', 'projects'));
+    }
     ssh.far.hold();
     await start();
     await until(() => ssh.far.connections().length > 0);

@@ -17,7 +17,7 @@ async function cloned() {
   loom.api.subscribe = ((_: string, listener: (value: unknown) => void) => projectClone.subscribe(listener)) as never;
   loom.commands = {
     'projects.cloneSource': () => ({ url: 'git@fixture.test:app.git' }),
-    'projects.list': () => [{ id: 1, name: 'App', color: 'blue', branchPrefix: 'loom' }],
+    'projects.list': () => [{ id: 1, name: 'App', color: 'blue', branchPrefix: 'loom', checkout: { environmentId: 'native', path: '/code/app' } }],
     'projects.clone': () => undefined,
     'sessions.start': () => new Promise((resolve) => (sessionStarts = resolve)),
   };
