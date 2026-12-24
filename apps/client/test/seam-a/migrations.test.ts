@@ -59,6 +59,7 @@ const shipped = [
   '2e8e77a643f49cc2', // 44
   '4d079ef3355a5c83', // 45
   '4f561b4bac88b201', // 46
+  '0e475f348edab5c5', // 47
 ];
 
 const hash = (migration: (typeof migrations)[number]) =>
