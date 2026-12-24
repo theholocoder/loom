@@ -173,11 +173,14 @@ export class ProjectClones {
 
 function folderIn(environment: CloneEnvironment, typed: string): string {
   const path = checkRootedPath(typed, 'the folder of a clone').replace(/[/\\]+$/, '');
-  if (!path.startsWith('~')) return path;
+  if (!path.startsWith('~')) return withItsSeparators(path);
   const home = environment.home();
   if (!home) throw new UserError(`Loom doesn't know your home folder in ${environment.label}. Type the whole path.`);
-  const whole = expandHome(path, home);
-  return /^[a-z]:\\/i.test(home) ? whole.replaceAll('/', '\\') : whole;
+  return withItsSeparators(expandHome(path, home));
+}
+
+function withItsSeparators(path: string): string {
+  return /^(?:[a-z]:[/\\]|\\\\)/i.test(path) ? path.replaceAll('/', '\\') : path;
 }
 
 function checkGiven({ name, color, branchPrefix }: ClonedProject): void {

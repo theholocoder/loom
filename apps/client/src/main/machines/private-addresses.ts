@@ -49,7 +49,7 @@ export async function privateAddressesOf(host: string): Promise<string[]> {
   return reachable;
 }
 
-const VIRTUAL_INTERFACE = /^(docker|br-|veth(?!ernet)|virbr|vmnet|vboxnet|vEthernet \((Default Switch|WSL))/i;
+const VIRTUAL_INTERFACE = /^(docker|br-[0-9a-f]{12}$|veth(?!ernet)|virbr|vmnet|vboxnet|vEthernet \((Default Switch|WSL))/i;
 
 export function isVirtualInterface(name: string): boolean {
   return VIRTUAL_INTERFACE.test(name);

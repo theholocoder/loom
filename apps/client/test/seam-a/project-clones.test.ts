@@ -35,6 +35,7 @@ it('puts a clone on a Windows drive where a WSL Environment sees it', async () =
 it('suggests a folder of Windows with its own slashes', async () => {
   const { clones } = clonesIn(() => ({ inUse: false }), { home: 'C:\\Users\\loic' });
   expect(await clones.folder({ environmentId: 'native', url: 'https://github.com/acme/app.git' })).toEqual({ path: 'C:\\Users\\loic\\loom\\projects\\app', inUse: false });
+  expect(await clones.folder({ environmentId: 'native', url: 'https://github.com/acme/app.git', path: 'D:\\code/app' })).toEqual({ path: 'D:\\code\\app', inUse: false });
 });
 
 it('removes a clone cancelled while it goes to its place', async () => {

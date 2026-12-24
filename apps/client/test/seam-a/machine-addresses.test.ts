@@ -19,11 +19,11 @@ describe('the addresses Loom links over', () => {
     expect(plainAddress('fd00::1')).toBe('fd00::1');
   });
 
-  it.each(['docker0', 'br-1a2b', 'veth12ab', 'vEthernet (Default Switch)', 'vEthernet (WSL (Hyper-V firewall))'])('leaves out %s, which no other machine reaches', (name) => {
+  it.each(['docker0', 'br-1a2b3c4d5e6f', 'veth12ab', 'vEthernet (Default Switch)', 'vEthernet (WSL (Hyper-V firewall))'])('leaves out %s, which no other machine reaches', (name) => {
     expect(isVirtualInterface(name)).toBe(true);
   });
 
-  it.each(['eth0', 'wlan0', 'tailscale0', 'Wi-Fi', 'vEthernet (External)'])('shows %s', (name) => {
+  it.each(['eth0', 'wlan0', 'tailscale0', 'br-lan', 'Wi-Fi', 'vEthernet (External)'])('shows %s', (name) => {
     expect(isVirtualInterface(name)).toBe(false);
   });
 

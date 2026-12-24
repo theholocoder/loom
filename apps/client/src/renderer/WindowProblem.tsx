@@ -1,10 +1,13 @@
 import { TriangleAlert } from 'lucide-react';
-import { Component, type ReactNode } from 'react';
+import { Component, useState, type ReactNode } from 'react';
 import { useTopic } from './api';
 import { LinkedMachines } from './MachinesSettings';
 
 function WhenLinked({ children }: { children: ReactNode }) {
-  return !!useTopic('machines')?.linked.length && children;
+  const linked = !!useTopic('machines')?.linked.length;
+  const [wasLinked, setWasLinked] = useState(linked);
+  if (linked && !wasLinked) setWasLinked(true);
+  return wasLinked && children;
 }
 
 export class WindowProblem extends Component<{ children: ReactNode }, { failed: boolean }> {

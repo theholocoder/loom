@@ -26,14 +26,21 @@ export function originIdentity(remoteUrl: string): string | null {
   return remote ? `${remote.host}/${remote.repository.toLowerCase()}` : null;
 }
 
+const REMOTE_HELPER = /^([a-z0-9][a-z0-9+.-]*::)(.*)$/is;
 const NETWORK_ORIGIN = /^([a-z][a-z0-9+.-]*:\/\/)(?:([^/?#]*)@)?([^?#]*)/i;
-const PASSWORD_IN_SCP_ORIGIN = /^[^@/]*:[^@/]*@(?=[^/]*:)/;
+const ANY_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
+const WINDOWS_DRIVE = /^[a-z]:/i;
+const PASSWORD_BEFORE_A_PLACE = /^[^/]*:.*@(?=[^/:@]+[:/].)/s;
 
 export function withoutCredentials(origin: string): string {
+  const helped = REMOTE_HELPER.exec(origin);
+  if (helped) return `${helped[1]}${ANY_SCHEME.test(helped[2]!) ? withoutCredentials(helped[2]!) : ''}`;
   const network = NETWORK_ORIGIN.exec(origin);
-  if (!network) return origin.replace(PASSWORD_IN_SCP_ORIGIN, '');
+  if (!network) return WINDOWS_DRIVE.test(origin) ? origin : origin.replace(PASSWORD_BEFORE_A_PLACE, '');
   const [, scheme, credentials, place] = network as unknown as [string, string, string | undefined, string];
   const user = /^ssh:/i.test(scheme) ? credentials?.split(/:|%3a/i)[0] : undefined;
   const shown = `${scheme}${user ? `${user}@` : ''}${place}`;
-  return parseRemote(shown) ? shown : `${scheme}${place.slice(place.lastIndexOf('@') + 1)}`;
+  if (parseRemote(shown) || !origin.includes('@')) return shown;
+  const afterCredentials = `${scheme}${origin.slice(origin.lastIndexOf('@') + 1).replace(/[?#].*/s, '')}`;
+  return parseRemote(afterCredentials) ? afterCredentials : scheme;
 }

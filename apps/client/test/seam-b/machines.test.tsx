@@ -228,6 +228,28 @@ describe('a window a linked machine broke', () => {
     quiet.mockRestore();
   });
 
+  it("says why the last machine could not be removed for good while the window can't show", async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const main: FakeMain = new FakeMain(
+      { projects: [{ id: 1 }] as never, machines: { access: off, linked: [workstation] } },
+      {
+        'machines.remove': () => {
+          main.publish('machines', { access: off, linked: [] });
+          throw new Error('the disk is full');
+        },
+      },
+    );
+    render(
+      <ApiProvider api={main}>
+        <App />
+      </ApiProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Remove workstation' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Remove' }));
+    expect(await screen.findByText('the disk is full')).toBeTruthy();
+    quiet.mockRestore();
+  });
+
   it('says nothing of linked machines when there are none', () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
     render(
