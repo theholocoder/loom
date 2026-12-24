@@ -1622,7 +1622,7 @@ export interface Commands {
   'machines.setAddress': { params: { number: MachineNumber; address: string }; result: string };
   'machines.update': { params: { number: MachineNumber; working: number }; result: void };
   'clones.start': { params: CloneElsewhereParams; result: { id: string } };
-  'clones.retry': { params: { id: string } & Partial<Pick<CloneElsewhereParams, 'path' | 'files'>>; result: void };
+  'clones.retry': { params: { id: string }; result: void };
   'clones.dismiss': { params: { id: string }; result: void };
   'machines.remove': { params: { number: MachineNumber }; result: void };
   'worktrees.removeLeftover': { params: { projectId: number; path: string; discard?: boolean }; result: RemoveLeftoverResult };

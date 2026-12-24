@@ -3,7 +3,7 @@ import { machineOf, machineOfName, THIS_MACHINE, type MachineNumber } from '../s
 import { useApi, useTopic } from './api';
 import { CLONE_FEATURE } from '../shared/machines';
 import type { MachineChoice } from './MachinePicker';
-import { linkProblem, THIS_MACHINE_LABEL, useUsableMachines } from './machines';
+import { linkProblem, machineHas, THIS_MACHINE_LABEL, useUsableMachines } from './machines';
 import { sameProject, sharedIdentity, useShownProjects, type ShownProject } from './shown-projects';
 
 interface Purpose {
@@ -48,7 +48,7 @@ export function useSessionPlaces(): SessionPlaces {
     return forIssue && there.forge.state !== 'available' ? `${nameOf(number)} can’t read the issues of this Project.` : undefined;
   };
 
-  const canClone = (number: MachineNumber) => number === THIS_MACHINE || !!linkedAs(number)?.features?.includes(CLONE_FEATURE);
+  const canClone = (number: MachineNumber) => machineHas(linked, number, CLONE_FEATURE);
 
   const whyNotClone = (project: ShownProject, number: MachineNumber): string | undefined => {
     for (const end of [linkedAs(machineOf(project.id)), linkedAs(number)]) {
@@ -64,9 +64,10 @@ export function useSessionPlaces(): SessionPlaces {
 
   const machinesFor = (project: ShownProject): MachineChoice[] => {
     const own = machineOf(project.id);
-    const away = sharedIdentity(project, projects) === null ? [] : linked.filter(({ link }) => link.state !== 'connected').map(({ number }) => number);
+    const hasOrigin = sharedIdentity(project, projects) !== null;
+    const away = !hasOrigin ? [] : linked.filter(({ link }) => link.state !== 'connected').map(({ number }) => number);
     const having = new Set([...sameProject(project, projects).map(({ id }) => machineOf(id)), own, ...away]);
-    const lacking = [THIS_MACHINE, ...linked.map(({ number }) => number)].filter((number) => !having.has(number) && canClone(own) && canClone(number) && sharedIdentity(project, projects) !== null);
+    const lacking = [THIS_MACHINE, ...linked.map(({ number }) => number)].filter((number) => !having.has(number) && canClone(own) && canClone(number) && hasOrigin);
     const places: MachineChoice[] = [
       ...[...having].map((number) => ({ number, name: nameOf(number), problem: whyNot(project, number) })),
       ...lacking.map((number) => ({ number, name: nameOf(number), detail: 'Loom clones the Project there', problem: whyNotClone(project, number) })),

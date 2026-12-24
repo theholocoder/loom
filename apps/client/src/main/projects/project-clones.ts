@@ -1,6 +1,6 @@
 import type { Commands, Project } from '../../shared/api';
 import { branchPrefixError } from '../../shared/branches';
-import { cloneUrl, repositoryNameOf, type ClonedProject, type CloneFolder, type CloneProgress, type ProjectClone } from '../../shared/clones';
+import { cloneUrl, folderInUse, repositoryNameOf, type ClonedProject, type CloneFolder, type CloneProgress, type ProjectClone } from '../../shared/clones';
 import { pathInEnvironment } from '../../shared/environment-paths';
 import { UserError } from '../../shared/errors';
 import { isProjectColor, projectNameError } from '../../shared/projects';
@@ -65,7 +65,7 @@ export class ProjectClones {
     checkGiven(params.project);
     const url = cloneUrl(params.url);
     const { path, inUse } = await this.folder(params);
-    if (inUse) throw new UserError(`${path} already exists and isn't an empty folder. Pick another folder.`);
+    if (inUse) throw new UserError(folderInUse(path));
     if (this.clones.has(params.id)) return;
     const clone: Clone = { environment: this.options.environment(params.environmentId), params: { ...params, url }, path, status: new Topic<ProjectClone>({ state: 'cloning', phase: 'preparing' }), cancelled: false };
     this.clones.set(params.id, clone);

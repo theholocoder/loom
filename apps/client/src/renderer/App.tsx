@@ -250,16 +250,18 @@ function Workspace() {
   useStartedClones(view === 'clone' ? cloneId : undefined, (clone, shown) => {
     const { sessionId } = clone;
     cloneDrafts.started(clone);
-    const open = () => {
+    const show = () => {
       const session = sessionsNow.current.find(({ id }) => id === sessionId);
-      if (session) return select(session);
-      replaceSelected(undefined);
-      setAwaitedId(sessionId);
+      replaceSelected(session);
+      if (!session) setAwaitedId(sessionId);
       setView('session');
+    };
+    const open = () => {
+      show();
       setPage(undefined);
     };
-    if (shown) open();
-    else toast.show({ message: 'The clone is done, and its Session started.', action: { label: 'Open', run: open }, background: true });
+    if (shown) show();
+    if (!shown || page) toast.show({ message: 'The clone is done, and its Session started.', action: { label: 'Open', run: open }, background: true });
   });
   const draft = useNewSessionDraft();
   const replacing = useReplaceDraft();
@@ -293,7 +295,7 @@ function Workspace() {
     } else openNewSession({ projectId: currentProject });
   };
   const leaveNewSession = () => {
-    setView(newSession.from.view);
+    setView(newSession.from.view === 'clone' && !shownClone ? 'session' : newSession.from.view);
     setPage((open) => open ?? newSession.from.page);
   };
   const putDraftBack = (parts: ReadonlyMap<string, unknown>, inForm: boolean) => {

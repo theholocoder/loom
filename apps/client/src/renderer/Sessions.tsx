@@ -17,7 +17,7 @@ import { machineOf, machineOfName, THIS_MACHINE, type MachineNumber } from '../s
 import { useApi, useTopic } from './api';
 import { inSentence, runsHere, useMachineRunning, useUsableMachines } from './machines';
 import { agentPicksThere, branchPicksThere, carriedTo, type AgentPicks, type BranchPicks, type CarriedPicks, type ExistingPick } from './carried-picks';
-import { cloneOn, CloneRows, useCloneSetup, type ClonePick } from './CloneSetup';
+import { cloneOn, CloneRows, useCloneSetup, type ClonePick, type Ticks } from './CloneSetup';
 import { MachinePicker } from './MachinePicker';
 import type { StartedClone } from './Clones';
 import { useSessionPlaces, type StartingPlace } from './session-places';
@@ -214,6 +214,7 @@ export interface NewSessionChoices extends BranchPicks, AgentPicks {
   carried?: CarriedPicks;
   insteadOf?: StartingPlace['insteadOf'];
   clone?: ClonePick;
+  ticks?: Ticks;
 }
 
 export function useCloneDrafts(): { started: (clone: StartedClone) => void; takeBack: (clone: CloneElsewhere) => { projectId: number; restore: NewSessionRestore }; discard: (clone: CloneElsewhere) => void } {
@@ -350,17 +351,18 @@ export function NewSession({
   if (chosen && chosen.id !== projectId) setProjectId(chosen.id);
   const fork = restored?.fork;
   const [clonePick, setClonePick] = useState<ClonePick | undefined>(restored?.clone);
-  const cloneMachine = clonePick && machineOfName(clonePick.environmentId);
-  const clonedMeanwhile = chosen && cloneMachine !== undefined ? places.on(chosen, cloneMachine) : undefined;
+  const [ticks, setTicks] = useState<Ticks>(restored?.ticks ?? {});
+  const clonedMeanwhile = chosen && clonePick ? places.on(chosen, machineOfName(clonePick.environmentId)) : undefined;
   if (clonedMeanwhile) {
     setClonePick(undefined);
     setProjectId(clonedMeanwhile.id);
     setCarried(carriedTo(clonedMeanwhile.id));
   }
   const clone = clonedMeanwhile ? undefined : clonePick;
-  const cloneSetup = useCloneSetup(chosen, clone);
   const machine = useMachineRunning(chosen?.id ?? THIS_MACHINE);
-  const whyNoClone = chosen && clone && places.whyNotClone(chosen, cloneMachine!);
+  const machineChosen = clone ? machineOfName(clone.environmentId) : machineOf(chosen?.id ?? THIS_MACHINE);
+  const whyNoClone = chosen && clone && places.whyNotClone(chosen, machineChosen);
+  const cloneSetup = useCloneSetup(chosen, clone, ticks, whyNoClone === undefined);
   const unreachable = !!hidden || !!machine?.reconnecting || whyNoClone !== undefined;
   const readId = clone ? undefined : chosen?.id;
   const environmentId = clone?.environmentId ?? chosen?.checkout.environmentId;
@@ -439,7 +441,7 @@ export function NewSession({
   const suggested = !chosen || namesBranch ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
   const kept = useDraft(NEW_SESSION_DRAFT);
   const holdsDraft = !!kept && holdsPrompt(kept);
-  const choices: NewSessionChoices | undefined = chosen && { projectId: chosen.id, fork, workingCopy: offersWorktrees && !pickedInCheckout ? workingCopy : pickedWorkingCopy, base: basePick, existing: existingPick, branch: editedBranch, issue: pickedIssue, agent: pickedAgent, model: modelPick, effort: effortPick, modelAgent, primaryAgent: primaryAgentPick, approvalMode: pickedMode, carried: moved ? carried : undefined, insteadOf, clone };
+  const choices: NewSessionChoices | undefined = chosen && { projectId: chosen.id, fork, workingCopy: offersWorktrees && !pickedInCheckout && !clone ? workingCopy : pickedWorkingCopy, base: basePick, existing: existingPick, branch: editedBranch, issue: pickedIssue, agent: pickedAgent, model: modelPick, effort: effortPick, modelAgent, primaryAgent: primaryAgentPick, approvalMode: pickedMode, carried: moved ? carried : undefined, insteadOf, clone, ticks };
   const keptChoices = JSON.stringify(choices);
   useEffect(() => {
     if (choices) drafts.keepPart(NEW_SESSION_DRAFT, 'choices', choices);
@@ -467,6 +469,7 @@ export function NewSession({
     setProjectId(place?.project.id ?? id);
     setInsteadOf(place?.insteadOf);
     setClonePick(undefined);
+    setTicks({});
     setCarried(undefined);
     setEditedBranch(undefined);
     setIssue(undefined);
@@ -490,7 +493,6 @@ export function NewSession({
     setError(undefined);
     setFocusRequest((n) => n + 1);
   };
-  const machineChosen = cloneMachine !== undefined && clone ? cloneMachine : machineOf(chosen?.id ?? THIS_MACHINE);
   const machineName = places.nameOf(machineChosen);
   const showsMachine = hasLinkedMachines || machineChosen !== THIS_MACHINE;
   const whyInstead = found && insteadOf && places.isHereOrLinked(insteadOf.machine) ? places.whyNot(found, insteadOf.machine, insteadOf.purpose) : undefined;
@@ -578,7 +580,7 @@ export function NewSession({
                   {whyInstead} This Session starts on {inSentence(machineChosen, machineName)}.
                 </div>
               )}
-              {clone && <CloneRows pick={clone} setup={cloneSetup} machineName={machineName} inWorktree={workingCopy === 'worktree'} onChange={setClonePick} />}
+              {clone && <CloneRows pick={clone} ticks={ticks} setup={cloneSetup} machineName={machineName} inWorktree={workingCopy === 'worktree'} onChange={setClonePick} onTicks={setTicks} />}
               {!noGit && (
                 <>
                   <span className="setup-key">Work in</span>
@@ -644,7 +646,7 @@ export function NewSession({
               )}
               {clone && !unreachable && (
                 <div className="setup-note muted" role="status">
-                  Loom clones {chosen.name} on {inSentence(machineChosen, machineName)}, then sends your prompt. Its models and other branches can't be known before, so this Session starts with {agentName}'s default model.
+                  Loom clones {chosen.name} on {inSentence(machineChosen, machineName)}{cloneSetup.source && 'value' in cloneSetup.source && ` from ${cloneSetup.source.value.url}`}, then sends your prompt. Its models and other branches can't be known before, so this Session starts with {agentName}'s default model.
                 </div>
               )}
               {unreachable && (

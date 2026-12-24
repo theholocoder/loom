@@ -65,6 +65,7 @@ const inList = () => within(screen.getByRole('list', { name: 'Clones' }));
 
 async function cloning(handlers: ConstructorParameters<typeof FakeMain>[1] = {}): Promise<FakeMain> {
   const main = start({}, handlers);
+  openFromSidebar('Fix login');
   startNewSession();
   pickMachine('desk');
   typeIn(composer(), 'Do it');
@@ -174,6 +175,58 @@ describe('the form for a Project to clone', () => {
     await ready();
     fireEvent.click(sendButton());
     await waitFor(() => expect(main.calls('clones.start')).toMatchObject([{ files: [] }]));
+  });
+
+  it('keeps a file unticked when the machine changes', async () => {
+    const bothMachines = linkedTo(readyDesk(), linkedMachine(laptop, { state: 'connected' }, { features: [CLONE_FEATURE] }));
+    const main = start({ machines: bothMachines, machinesInView: [desk, laptop] });
+    startNewSession();
+    pickMachine('desk');
+    await waitFor(() => expect(file('.env').checked).toBe(true));
+    fireEvent.click(file('.env'));
+    pickMachine('laptop');
+    await waitFor(() => expect(file('.env').checked).toBe(false));
+    pickMachine('This machine');
+    pickMachine('desk');
+    await waitFor(() => expect(file('.env').checked).toBe(false));
+    typeIn(composer(), 'Do it');
+    await ready();
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(main.calls('clones.start')).toMatchObject([{ files: [] }]));
+  });
+
+  it('shows the address it clones from', async () => {
+    start();
+    startNewSession();
+    pickMachine('desk');
+    expect(await form().findByText(new RegExp(`from ${LOOM_ORIGIN}`))).toBeTruthy();
+  });
+
+  it('looks again once a machine that dropped is back', async () => {
+    let reachable = false;
+    const main = start({}, { 'projects.cloneFolder': () => (reachable ? { path: SUGGESTED, inUse: false } : Promise.reject(new Error('desk is offline.'))) });
+    startNewSession();
+    pickMachine('desk');
+    typeIn(composer(), 'Do it');
+    await form().findByText('desk is offline.');
+    act(() => main.publish('machines', linkedTo(readyDesk({ link: { state: 'offline' } }))));
+    reachable = true;
+    act(() => main.publish('machines', linkedTo(readyDesk())));
+    await ready();
+    expect(folder().value).toBe(SUGGESTED);
+  });
+
+  it('remembers the working copy picked for the machine that has the Project', async () => {
+    const main = start({}, { 'projects.branches': () => ({ defaultBase: { name: 'main', remote: true }, bases: [{ name: 'main', remote: true }], existing: [{ name: 'fix', remote: false }], worktrees: [], checkoutBranch: 'main' }) });
+    startNewSession();
+    await waitFor(() => expect(main.calls('projects.branches').length).toBeGreaterThan(0));
+    fireEvent.click(await form().findByRole('radio', { name: /existing/i }));
+    pickMachine('desk');
+    typeIn(composer(), 'Do it');
+    openFromSidebar('Fix login');
+    fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: 'New Session draft' }));
+    pickMachine('This machine');
+    expect((await form().findByRole('radio', { name: /existing/i })).getAttribute('aria-checked')).toBe('true');
   });
 
   it('clones into the folder typed, once it is free', async () => {
@@ -323,6 +376,28 @@ describe('a clone', () => {
     expect(screen.getByRole('heading', { name: 'Fix login' })).toBeTruthy();
     fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
     expect(await screen.findByRole('heading', { name: 'New one' })).toBeTruthy();
+  });
+
+  it('starts its Session behind Settings, without closing it', async () => {
+    const main = await cloning();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    const started = session(idOnMachine(DESK, 90), 'New one', { projectId: cloned.id });
+    act(() => {
+      main.publish('projects', [here, cloned]);
+      main.publish('sessions', [fixLogin, started]);
+      main.publish('clones', [clone({ state: 'started', clonedAs: cloned.id, sessionId: started.id })]);
+    });
+    expect(await screen.findByRole('button', { name: 'Open' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
+  });
+
+  it('leaves no page behind once cancelled', async () => {
+    const main = await cloning();
+    fireEvent.click(page().getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(promptText(composer())).toBe('Do it'));
+    act(() => main.publish('clones', []));
+    fireEvent.click(form().getByRole('button', { name: 'Discard draft' }));
+    await waitFor(() => expect(main.calls('window.showing').at(-1)).toEqual({ sessionId: fixLogin.id }));
   });
 
   it('shows git’s error, and tries again', async () => {

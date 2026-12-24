@@ -507,3 +507,22 @@ func TestOnlyIgnoredFilesOfTheCheckoutAreRead(t *testing.T) {
 		}
 	}
 }
+
+func TestCloneUsesTheUsersSSHCommandAndNotThatOfTheFolderTheBridgeStartedIn(t *testing.T) {
+	folder, dir := gitRepo(t), t.TempDir()
+	users, folders := filepath.Join(dir, "users"), filepath.Join(dir, "folders")
+	touch := func(path string) string { return "touch '" + filepath.ToSlash(path) + "' #" }
+	global := filepath.Join(dir, "gitconfig")
+	write(t, global, "", 0o644)
+	git(t, folder, "config", "--file", global, "core.sshCommand", touch(users))
+	git(t, folder, "config", "core.sshCommand", touch(folders))
+	t.Chdir(folder)
+	peer := startBridgeOn(t, protocol.Machine{Environ: append(os.Environ(), "GIT_CONFIG_GLOBAL="+global)})
+	peer.call(1, "clone.run", map[string]any{"clone": "c1", "url": "git@fixture.test:app", "path": filepath.Join(dir, "app")})
+	if _, err := os.Stat(folders); err == nil {
+		t.Error("the clone ran the ssh command of the folder the bridge started in")
+	}
+	if _, err := os.Stat(users); err != nil {
+		t.Error("the clone did not run the user's ssh command")
+	}
+}

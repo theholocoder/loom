@@ -14,7 +14,7 @@ A Loom serves its links from its own API, never from the merged one: a machine l
 
 ## Versions
 
-Each Loom says which features it has when it connects, and the interface asks `useMachineHas` before it offers one that came later. When an older Loom gets a command or a topic it has never heard of, it says so, apart from a refusal: the command fails with "Loom on desk is too old for this", the topic stays without a value, and Settings says to update that machine.
+Each Loom says which features it has when it connects, and the interface asks `machineHas` before it offers one that came later. When an older Loom gets a command or a topic it has never heard of, it says so, apart from a refusal: the command fails with "Loom on desk is too old for this", the topic stays without a value, and Settings says to update that machine.
 
 ## Transport
 

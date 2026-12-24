@@ -62,10 +62,9 @@ export class ClonesElsewhere {
     return { id: job.id };
   }
 
-  private async retry({ id, path, files }: Commands['clones.retry']['params']): Promise<void> {
+  private async retry({ id }: Commands['clones.retry']['params']): Promise<void> {
     const job = this.jobs.get(id);
     if (job?.state.state !== 'failed') throw new UserError('This clone did not fail.');
-    job.params = { ...job.params, ...(path !== undefined && { path }), ...(files && { files }) };
     job.stopping = new AbortController();
     this.begin(job);
   }
@@ -135,7 +134,10 @@ export class ClonesElsewhere {
       }
       const { entries, truncated } = await this.steadily([source], signal, () => this.api.invoke('projects.ignoredFiles', { id: params.projectId, folder: path }));
       if (truncated) throw new UserError(`"${path}" holds too many files to copy. Untick it, or copy it yourself.`);
-      for (const entry of entries) files.add(entry.path);
+      for (const entry of entries) {
+        if (!entry.path.startsWith(`${path}/`)) throw new UserError(`"${path}" lists a file outside it: "${entry.path}".`);
+        files.add(entry.path);
+      }
     }
     return [...files];
   }

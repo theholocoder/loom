@@ -288,7 +288,8 @@ describe('a Project missing on a linked machine', () => {
     expect((failed as { error: string }).error).toBe(`${folder} already exists and isn't an empty folder. Pick another folder.`);
     expect(readdirSync(folder)).toEqual(['notes.txt']);
 
-    await laptop.api.invoke('clones.retry', { id: failed!.id, path: `${folder}-2` });
+    rmSync(folder, { recursive: true });
+    await laptop.api.invoke('clones.retry', { id: failed!.id });
     await waitFor(laptop.api, 'clones', only('started'));
     expect(await projectsOf(workstation)).toBe(2);
   });

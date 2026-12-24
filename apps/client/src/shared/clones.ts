@@ -52,6 +52,10 @@ export type CloneElsewhereState = ({ state: 'cloning' } & CloneProgress) | { sta
 
 export type CloneElsewhere = Pick<CloneElsewhereParams, 'projectId' | 'environmentId' | 'path'> & { id: string; prompt: string; reconnecting?: string; leftOut?: string[] } & CloneElsewhereState;
 
+export function folderInUse(path: string): string {
+  return `${path} already exists and isn't an empty folder. Pick another folder.`;
+}
+
 export function isTickedByDefault({ path, folder }: Pick<IgnoredEntry, 'path' | 'folder'>): boolean {
   const name = path.slice(path.lastIndexOf('/') + 1);
   return !folder && (name === '.env' || name.startsWith('.env.'));

@@ -1,7 +1,7 @@
 import { Folder } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import type { EnvironmentStatus, Project } from '../shared/api';
-import { isTickedByDefault, type CloneElsewhereParams, type CloneFolder, type IgnoredEntry, type IgnoredFiles } from '../shared/clones';
+import { folderInUse, isTickedByDefault, type CloneElsewhereParams, type CloneFolder, type IgnoredEntry, type IgnoredFiles } from '../shared/clones';
 import { NATIVE_ENVIRONMENT_ID } from '../shared/environment-ids';
 import { machineOfName, nameOnMachine, type MachineNumber } from '../shared/machine-ids';
 import { useApi, useTopic } from './api';
@@ -15,8 +15,9 @@ const TYPING_SETTLES_MS = 300;
 export interface ClonePick {
   environmentId: string;
   path?: string;
-  ticked?: Record<string, boolean>;
 }
+
+export type Ticks = Record<string, boolean>;
 
 export const cloneOn = (machine: MachineNumber): ClonePick => ({ environmentId: nameOnMachine(machine, NATIVE_ENVIRONMENT_ID) });
 
@@ -28,12 +29,12 @@ export interface CloneSetup {
   destination: () => Pick<CloneElsewhereParams, 'environmentId' | 'path' | 'files'>;
 }
 
-const isTicked = (pick: ClonePick, entry: IgnoredEntry) => pick.ticked?.[entry.path] ?? isTickedByDefault(entry);
+const isTicked = (ticks: Ticks, entry: IgnoredEntry) => ticks[entry.path] ?? isTickedByDefault(entry);
 
 function useLoaded<T>(key: string | undefined, load: () => Promise<T>, settlesIn = 0): Loaded<T> {
   const [kept, setKept] = useState<{ key: string; loaded: Loaded<T> }>();
   useEffect(() => {
-    if (key === undefined) return;
+    if (key === undefined) return setKept(undefined);
     let stale = false;
     const keep = (loaded: Loaded<T>) => !stale && setKept({ key, loaded });
     const timer = setTimeout(() => {
@@ -50,9 +51,9 @@ function useLoaded<T>(key: string | undefined, load: () => Promise<T>, settlesIn
   return kept && kept.key === key ? kept.loaded : undefined;
 }
 
-export function useCloneSetup(project: Project | undefined, pick: ClonePick | undefined): CloneSetup {
+export function useCloneSetup(project: Project | undefined, pick: ClonePick | undefined, ticks: Ticks, reachable: boolean): CloneSetup {
   const api = useApi();
-  const id = pick && project?.id;
+  const id = pick && reachable ? project?.id : undefined;
   const sourceKey = id === undefined ? undefined : String(id);
   const source = useLoaded(sourceKey, () => api.invoke('projects.cloneSource', { id: id! }));
   const ignored = useLoaded(sourceKey, () => api.invoke('projects.ignoredFiles', { id: id! }));
@@ -73,19 +74,18 @@ export function useCloneSetup(project: Project | undefined, pick: ClonePick | un
     destination: () => ({
       environmentId: pick!.environmentId,
       path: free!.path,
-      files: ignored && 'value' in ignored ? ignored.value.entries.filter((entry) => isTicked(pick!, entry)).map(({ path, folder: isFolder }) => ({ path, ...(isFolder && { folder: true }) })) : [],
+      files: ignored && 'value' in ignored ? ignored.value.entries.filter((entry) => isTicked(ticks, entry)).map(({ path, folder: isFolder }) => ({ path, ...(isFolder && { folder: true }) })) : [],
     }),
   };
 }
 
-export function CloneRows({ pick, setup, machineName, inWorktree, onChange }: { pick: ClonePick; setup: CloneSetup; machineName: string; inWorktree: boolean; onChange: (pick: ClonePick) => void }) {
+export function CloneRows({ pick, ticks, setup, machineName, inWorktree, onChange, onTicks }: { pick: ClonePick; ticks: Ticks; setup: CloneSetup; machineName: string; inWorktree: boolean; onChange: (pick: ClonePick) => void; onTicks: (ticks: Ticks) => void }) {
   const { source, folder, ignored } = setup;
   const machine = machineOfName(pick.environmentId);
   const environments = useTopic('environments')?.filter(({ id }) => machineOfName(id) === machine) ?? [];
   const noteId = useId();
   const suggested = folder && 'value' in folder ? folder.value.path : '';
   const problem = problemOf(pick, setup);
-  const tick = (path: string, on: boolean) => onChange({ ...pick, ticked: { ...pick.ticked, [path]: on } });
   return (
     <>
       {environments.length > 1 && (
@@ -123,7 +123,7 @@ export function CloneRows({ pick, setup, machineName, inWorktree, onChange }: { 
           <ErrorText text={problem} />
         </div>
       )}
-      {source && 'value' in source && <IgnoredFilesRow ignored={ignored} inWorktree={inWorktree} isTicked={(entry) => isTicked(pick, entry)} onTick={tick} />}
+      {source && 'value' in source && <IgnoredFilesRow ignored={ignored} inWorktree={inWorktree} isTicked={(entry) => isTicked(ticks, entry)} onTick={(path, on) => onTicks({ ...ticks, [path]: on })} />}
     </>
   );
 }
@@ -132,7 +132,7 @@ function problemOf({ path }: ClonePick, { source, folder }: CloneSetup): string 
   if (source && 'error' in source) return source.error;
   if (path !== undefined && !path.trim()) return 'Type the folder to clone into.';
   if (folder && 'error' in folder) return folder.error;
-  if (folder && folder.value.inUse) return `${folder.value.path} already exists and isn't an empty folder. Pick another folder.`;
+  if (folder && folder.value.inUse) return folderInUse(folder.value.path);
   return undefined;
 }
 
