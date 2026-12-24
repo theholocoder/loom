@@ -9,7 +9,7 @@ import type { OwnerMessage } from '../../src/main/machines/link-messages';
 import type { LinkedLoom } from '../../src/main/machines/linked-looms';
 import { Machines, type LinkingOptions } from '../../src/main/machines/machines';
 import { OwnUpdate } from '../../src/main/own-update';
-import { Updates, type RestartOptions, type Updater } from '../../src/main/updates';
+import { Updates, type Updater } from '../../src/main/updates';
 import { openDatabase, type LoomDatabase } from '../../src/main/storage/database';
 import { Topic } from '../../src/main/topic';
 import { ManualClock, tempDir } from './harness';
@@ -44,19 +44,6 @@ export class StandInLoom {
       return this.topic(topic, params[0] as object | undefined).subscribe(listener as never);
     },
   };
-}
-
-export class StandInUpdater implements Updater {
-  readonly restarts: RestartOptions[] = [];
-  readonly looks: ((version: string | null) => void)[] = [];
-
-  checkAndDownload(): Promise<string | null> {
-    return new Promise((resolve) => this.looks.push(resolve));
-  }
-
-  async quitAndInstall(options: RestartOptions): Promise<void> {
-    this.restarts.push(options);
-  }
 }
 
 export interface TestMachine {

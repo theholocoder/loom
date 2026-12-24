@@ -5,39 +5,17 @@ import { describe, expect, it } from 'vitest';
 import { loadIdentity } from '../../src/main/machines/identity';
 import type { TranscriptItem } from '../../src/shared/api';
 import { idOnMachine } from '../../src/shared/machine-ids';
-import { now, ready, said, signedIn, waiting } from './looms-at-work';
-import { startMain, tempDir, tempMachine, waitFor, type AcpTurn } from './harness';
-import { cableTo, stranger } from './loopback-links';
+import { now, said, waiting } from './looms-at-work';
+import { tempDir, waitFor } from './harness';
+import { stranger } from './loopback-links';
+import { link, loom } from './two-looms';
 
 const push = { permission: { toolCallId: 'call_sh', name: 'shell', title: 'git push --force', kind: 'execute', locations: [], rawInput: { command: 'git push --force' } } };
-
-type RunningLoom = Awaited<ReturnType<typeof loom>>;
-
-async function loom(name: string, turns: AcpTurn[] = []) {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });
-  const checkout = machine.gitRepo('billing-api');
-  const main = await startMain({ machine, linking: { port: 0 } });
-  await waitFor(main.ownApi, 'environments', ready);
-  await main.api.invoke('machines.renameThis', { name });
-  return { ...main, checkout, project: await main.ownApi.invoke('projects.link', { path: checkout }) };
-}
-
-async function link(from: RunningLoom, to: RunningLoom) {
-  await to.api.invoke('machines.setAccess', { on: true });
-  await to.api.invoke('machines.newCode');
-  const { access } = await waitFor(to.api, 'machines', ({ access }) => access.code !== null);
-  const cable = await cableTo(access.port);
-  await from.api.invoke('machines.link', { address: cable.address, code: access.code!.code, reachesThis: false });
-  const { linked } = await waitFor(from.api, 'machines', ({ linked }) => linked.at(-1)?.link?.state === 'connected');
-  await waitFor(from.api, 'projects', (list) => list.length > 1);
-  return { number: linked.at(-1)!.number, port: access.port, cable };
-}
 
 describe('two Looms linked over the network', () => {
   it('show a Session of the other machine, and prompt it, approve it and attach a file to it', async () => {
     const laptop = await loom('laptop');
-    const workstation = await loom('workstation', [{ chunks: ['Ready'] }, { chunks: [push, 'Pushed.'] }, { chunks: ['Read'] }]);
+    const workstation = await loom('workstation', { turns: [{ chunks: ['Ready'] }, { chunks: [push, 'Pushed.'] }, { chunks: ['Read'] }] });
     const own = await workstation.ownApi.invoke('sessions.create', { projectId: workstation.project.id, workingCopy: 'checkout', prompt: 'Fix it' });
     const { number } = await link(laptop, workstation);
     const { api } = laptop;
@@ -62,7 +40,7 @@ describe('two Looms linked over the network', () => {
   });
 
   it.skipIf(process.platform === 'win32')('run a Terminal on the machine that owns the Session', async () => {
-    const [laptop, workstation] = [await loom('laptop'), await loom('workstation', [{ chunks: ['Ready'] }])];
+    const [laptop, workstation] = [await loom('laptop'), await loom('workstation', { turns: [{ chunks: ['Ready'] }] })];
     const { number } = await link(laptop, workstation);
     const { api } = laptop;
     const session = await api.invoke('sessions.create', { projectId: idOnMachine(number, workstation.project.id), workingCopy: 'checkout', prompt: 'Fix it' });
@@ -75,7 +53,7 @@ describe('two Looms linked over the network', () => {
   });
 
   it('catch up once the connection is back', async () => {
-    const [laptop, workstation] = [await loom('laptop'), await loom('workstation', [{ chunks: ['Ready'] }, { chunks: ['Done meanwhile'] }])];
+    const [laptop, workstation] = [await loom('laptop'), await loom('workstation', { turns: [{ chunks: ['Ready'] }, { chunks: ['Done meanwhile'] }] })];
     const { number, cable, port } = await link(laptop, workstation);
     const { api } = laptop;
     const session = await api.invoke('sessions.create', { projectId: idOnMachine(number, workstation.project.id), workingCopy: 'checkout', prompt: 'Fix it' });
@@ -100,7 +78,7 @@ describe('two Looms linked over the network', () => {
   });
 
   it("never reach the machines the other one is linked to", async () => {
-    const [laptop, workstation, tablet] = [await loom('laptop'), await loom('workstation'), await loom('tablet', [{ chunks: ['Ready'] }])];
+    const [laptop, workstation, tablet] = [await loom('laptop'), await loom('workstation'), await loom('tablet', { turns: [{ chunks: ['Ready'] }] })];
     const beyond = await link(workstation, tablet);
     const farther = await workstation.api.invoke('sessions.create', { projectId: idOnMachine(beyond.number, tablet.project.id), workingCopy: 'checkout', prompt: 'On the tablet' });
     await waitFor(workstation.api, 'sessions', waiting(farther.id, 'finished'));

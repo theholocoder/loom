@@ -2,29 +2,8 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { startMain, tempDir, waitFor } from './harness';
-import { UPDATE_CHECK_INTERVAL_MS, updatesItself, type RestartOptions, type Updater } from '../../src/main/updates';
-
-class StandInUpdater implements Updater {
-  checks: Array<(version: string | null) => void> = [];
-  preReleases: boolean[] = [];
-  installs: RestartOptions[] = [];
-
-  checkAndDownload(preReleases: boolean): Promise<string | null> {
-    this.preReleases.push(preReleases);
-    return new Promise((resolve, reject) => this.checks.push((version) => (version === 'fail' ? reject(new Error('offline')) : resolve(version))));
-  }
-
-  quitAndInstall(options: RestartOptions): Promise<void> {
-    this.installs.push(options);
-    return Promise.resolve();
-  }
-
-  answer(version: string | null): void {
-    const check = this.checks.shift();
-    if (!check) throw new Error('no check is going');
-    check(version);
-  }
-}
+import { StandInUpdater } from './stand-in-updater';
+import { UPDATE_CHECK_INTERVAL_MS, updatesItself } from '../../src/main/updates';
 
 describe('Loom updates itself', () => {
   it.each([

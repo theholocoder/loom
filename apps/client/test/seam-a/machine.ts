@@ -564,6 +564,22 @@ ${run}`,
     return dir;
   }
 
+  serveOverSsh(repositories: string): { url(name: string): string; hold(): void; release(): void; connections(): string[] } {
+    const [script, log, held] = ['ssh.sh', 'ssh.log', 'ssh.hold'].map((name) => join(this.dir, name).replaceAll('\\', '/')) as [string, string, string];
+    writeFileSync(
+      script,
+      `#!/bin/sh
+for arg in "$@"; do [ "$arg" = -G ] && exit 0; done
+printf '%s\\n' "$*" >> '${log}'
+for last; do :; done
+while [ -e '${held}' ]; do ${process.platform === 'win32' ? 'sleep' : `'${onHostPath('sleep')}'`} 0.05; done
+cd '${repositories.replaceAll('\\', '/')}' && eval "git \${last#git-}"
+`,
+    );
+    appendFileSync(join(this.home, '.gitconfig'), `[core]\n\tsshCommand = "sh '${script}'"\n\tautocrlf = false\n`);
+    return { url: (name) => `git@fixture.test:${name}`, hold: () => writeFileSync(held, ''), release: () => rmSync(held, { force: true }), connections: () => readLines(log) };
+  }
+
   gitOrigin(name: string, defaultBranch = 'main'): string {
     const key = `origin:${name}:${defaultBranch}`;
     const dir = this.folder(`${name}.git`);
