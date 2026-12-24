@@ -13,7 +13,7 @@ import { replyExcerpt, replyPrompt } from '../shared/quotes';
 import { ErrorText } from './ErrorText';
 import { machineOf, THIS_MACHINE, type MachineNumber } from '../shared/machine-ids';
 import { useApi, useTopic } from './api';
-import { inSentence, runsHere, useMachineRunning, useReachableMachines } from './machines';
+import { inSentence, runsHere, useMachineRunning, useUsableMachines } from './machines';
 import { agentPicksThere, branchPicksThere, carriedTo, type AgentPicks, type BranchPicks, type CarriedPicks, type ExistingPick } from './carried-picks';
 import { MachinePicker } from './MachinePicker';
 import { useSessionPlaces, type StartingPlace } from './session-places';
@@ -203,8 +203,10 @@ export interface NewSessionChoices extends BranchPicks, AgentPicks {
   branch?: string;
   issue?: Issue;
   agent?: string;
+  modelAgent?: string;
   approvalMode?: ApprovalMode;
   carried?: CarriedPicks;
+  insteadOf?: StartingPlace['insteadOf'];
 }
 
 function choicesOf(session: Session): NewSessionChoices {
@@ -294,7 +296,7 @@ export function NewSession({
   const api = useApi();
   const projects = useShownProjects() ?? [];
   const drafts = useDraftKeeper();
-  const linkedMachines = useReachableMachines();
+  const linkedMachines = useUsableMachines();
   const hasLinkedMachines = linkedMachines.length > 0;
   const [restored] = useState(() => restore?.choices ?? leftOff(drafts.get(NEW_SESSION_DRAFT), projects, hasLinkedMachines));
   const places = useSessionPlaces();
@@ -308,7 +310,7 @@ export function NewSession({
     return places.startFrom(from, { forIssue });
   });
   const [projectId, setProjectId] = useState(opened.project?.id ?? restored?.projectId ?? initialProjectId);
-  const [insteadOf, setInsteadOf] = useState(opened.insteadOf);
+  const [insteadOf, setInsteadOf] = useState(opened.insteadOf ?? (continuesDraft ? restored.insteadOf : undefined));
   const [carried, setCarried] = useState(continuesDraft && opened.project ? carriedTo(opened.project.id) : restored?.carried);
   const found = projects.find((p) => p.id === projectId);
   const lastPicked = draftProject(useDraft(NEW_SESSION_DRAFT));
@@ -371,14 +373,12 @@ export function NewSession({
   const [modelPick, setModel] = useState<string | undefined>(restored?.model);
   const [effortPick, setEffort] = useState<string | undefined>(restored?.effort);
   const [modelAgent, setModelAgent] = useState(restored?.modelAgent ?? restored?.agent);
-  const sourceAgentGone = !unreachable && fork !== undefined && pickedAgent !== undefined && pickedAgent !== agent;
+  const forOtherAgent = !unreachable && modelAgent !== undefined && modelAgent !== agent;
   const primaryAgents = useCheckoutPrimaryAgents(chosen?.id, agent);
   const [primaryAgentPick, setPickedPrimaryAgent] = useState<AgentPicks['primaryAgent']>(restored?.primaryAgent);
-  const agentPicks = { model: modelPick, effort: effortPick, modelAgent, primaryAgent: primaryAgentPick };
+  const agentPicks: AgentPicks = { ...(!forOtherAgent && { model: modelPick, effort: effortPick }), primaryAgent: primaryAgentPick };
   const agentCarried = moved ? agentPicksThere(agentPicks, { agent, defaultModel: defaultPick?.model, models: models.listed, primaryAgents: primaryAgents.listed }) : { kept: agentPicks, checking: false };
-  const pickedModel = sourceAgentGone ? undefined : agentCarried.kept.model;
-  const pickedEffort = sourceAgentGone ? undefined : agentCarried.kept.effort;
-  const pickedPrimaryAgent = agentCarried.kept.primaryAgent;
+  const { model: pickedModel, effort: pickedEffort, primaryAgent: pickedPrimaryAgent } = agentCarried.kept;
   const checkingPicks = branchesCarried.checking || agentCarried.checking;
   const primaryAgent = pickedPrimaryAgent && pickedPrimaryAgent.agent === agent ? pickedPrimaryAgent.id : undefined;
   const model = pickedModel ?? defaultPick?.model;
@@ -394,7 +394,7 @@ export function NewSession({
   const suggested = !chosen || namesBranch ? '' : issue ? issueBranch(chosen.branchPrefix, issue) : draft.trim() ? suggestBranch(chosen.branchPrefix, draft) : '';
   const kept = useDraft(NEW_SESSION_DRAFT);
   const holdsDraft = !!kept && holdsPrompt(kept);
-  const choices: NewSessionChoices | undefined = chosen && { projectId: chosen.id, fork, workingCopy: offersWorktrees && !pickedInCheckout ? workingCopy : pickedWorkingCopy, base: basePick, existing: existingPick, branch: editedBranch, issue: pickedIssue, agent: pickedAgent, model: sourceAgentGone ? undefined : modelPick, effort: sourceAgentGone ? undefined : effortPick, modelAgent, primaryAgent: primaryAgentPick, approvalMode: pickedMode, carried: moved ? carried : undefined };
+  const choices: NewSessionChoices | undefined = chosen && { projectId: chosen.id, fork, workingCopy: offersWorktrees && !pickedInCheckout ? workingCopy : pickedWorkingCopy, base: basePick, existing: existingPick, branch: editedBranch, issue: pickedIssue, agent: pickedAgent, model: modelPick, effort: effortPick, modelAgent, primaryAgent: primaryAgentPick, approvalMode: pickedMode, carried: moved ? carried : undefined, insteadOf };
   const keptChoices = JSON.stringify(choices);
   useEffect(() => {
     if (choices) drafts.keepPart(NEW_SESSION_DRAFT, 'choices', choices);

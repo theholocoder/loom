@@ -2,7 +2,7 @@ import type { Project } from '../shared/api';
 import { machineOf, THIS_MACHINE, type MachineNumber } from '../shared/machine-ids';
 import { useApi, useTopic } from './api';
 import type { MachineChoice } from './MachinePicker';
-import { linkProblem, THIS_MACHINE_LABEL, useReachableMachines } from './machines';
+import { linkProblem, THIS_MACHINE_LABEL, useUsableMachines } from './machines';
 import { sameProject, sharedIdentity, useShownProjects, type ShownProject } from './shown-projects';
 
 interface Purpose {
@@ -28,7 +28,7 @@ export function useSessionPlaces(): SessionPlaces {
   const api = useApi();
   const projects = useShownProjects() ?? [];
   const lastMachines = useTopic('settings')?.lastMachines ?? {};
-  const linked = useReachableMachines();
+  const linked = useUsableMachines();
   const linkedAs = (number: MachineNumber) => linked.find((machine) => machine.number === number);
   const isKnown = (number: MachineNumber) => number === THIS_MACHINE || linkedAs(number) !== undefined;
   const nameOf = (number: MachineNumber) => (number === THIS_MACHINE ? THIS_MACHINE_LABEL : (linkedAs(number)?.name ?? 'Unlinked machine'));

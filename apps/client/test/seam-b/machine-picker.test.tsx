@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { Branches, ModelChoice } from '../../src/shared/api';
+import type { Branches, EnvironmentStatus, ModelChoice } from '../../src/shared/api';
 import { idOnMachine, machineOf, nameOnMachine } from '../../src/shared/machine-ids';
 import type { LinkState } from '../../src/shared/machines';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
@@ -254,6 +254,15 @@ describe('the machine last used for a Project', () => {
     expect(await started(main)).toMatchObject({ projectId: there.id + 1, prompt: 'Do it' });
   });
 
+  it('still says why another machine was chosen once the draft is reopened', () => {
+    start({ ...usedLast(DESK), machines: linkedTo(linkedMachine(desk, { state: 'offline' })), machinesInView: [], projects: [here], sessions: [fixLogin], environments: [environment('native')] });
+    startNewSession();
+    typeIn(composer(), 'Do it');
+    openFromSidebar('Fix login');
+    fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: 'New Session draft' }));
+    expect(form().getByText('desk is offline. This Session starts on this machine.')).toBeTruthy();
+  });
+
   it('is not shared with another checkout of the same repository', async () => {
     const second = project(2, 'loom-again', here.forge.remote);
     const main = start({ ...usedLast(DESK), projects: [here, second, there] });
@@ -406,7 +415,22 @@ describe('what the picked machine offers', () => {
     pickMachine('desk');
     const params = await started(main);
     expect(params).toMatchObject({ projectId: there.id, agent: 'OpenCode' });
-    expect(params).not.toHaveProperty('model', 'big');
+    expect(params).not.toHaveProperty('model');
+  });
+
+  it('drops the model of an agent turned off there while the form is open', async () => {
+    const onDesk = (change: Partial<EnvironmentStatus> = {}) => [environment('native'), environment(nameOnMachine(DESK, 'native'), { agents: agents('OpenCode', 'Codex'), ...change })];
+    const main = start({ ...usedLast(DESK), environments: onDesk() }, { 'projects.models': () => [model('big')] });
+    startNewSession();
+    fireEvent.click(form().getByRole('button', { name: 'Agent' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Codex' }));
+    fireEvent.click(form().getByRole('button', { name: /^Agent options/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'big' }));
+    typeIn(composer(), 'Do it');
+    act(() => main.publish('environments', onDesk({ agentsOff: ['Codex'] })));
+    const params = await started(main);
+    expect(params).toMatchObject({ projectId: there.id, agent: 'OpenCode' });
+    expect(params).not.toHaveProperty('model');
   });
 
   it('is still checked when the form is left meanwhile', async () => {

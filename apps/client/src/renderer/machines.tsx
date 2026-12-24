@@ -28,18 +28,18 @@ export function useMachinesInView(): MachineInView[] {
 
 export type UsableMachine = LinkedMachine & { link: LinkState };
 
-export function useReachableMachines(): UsableMachine[] {
+export function useUsableMachines(): UsableMachine[] {
   const machines = useTopic('machines');
   return useMemo(() => machines?.linked.filter((machine): machine is UsableMachine => machine.link !== null) ?? [], [machines]);
 }
 
 export function useMachineHas(number: MachineNumber, feature: string): boolean {
-  const machine = useReachableMachines().find((linked) => linked.number === number);
+  const machine = useUsableMachines().find((linked) => linked.number === number);
   return number === THIS_MACHINE || !!machine?.features?.includes(feature);
 }
 
 export function useMachinesToUpdate(): { number: MachineNumber; text: string }[] {
-  return useReachableMachines().flatMap(({ number, name, link }) => (link.state === 'incompatible' ? [{ number, text: updateNeeded(link.update, name) }] : []));
+  return useUsableMachines().flatMap(({ number, name, link }) => (link.state === 'incompatible' ? [{ number, text: updateNeeded(link.update, name) }] : []));
 }
 
 export function linkProblem(link: LinkState, name: string): string | undefined {
