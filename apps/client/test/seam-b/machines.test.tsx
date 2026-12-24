@@ -166,9 +166,9 @@ describe("Settings' Machines page", () => {
     expect(row('looking').getByText('Looking for an update…')).toBeTruthy();
     expect(row('going').getByText('Restarting to update…')).toBeTruthy();
     expect(row('stuck').getByRole('alert').textContent).toContain('There is no newer version of Loom to install there yet.');
-    expect(row('packaged').getByText("Loom can't update itself there: it was installed without its own updates. Update it on that machine.")).toBeTruthy();
-    expect(row('built').getByText("Loom can't update itself there: it is a development build. Update it on that machine.")).toBeTruthy();
-    expect(row('mac').getByText("Loom can't update itself there: macOS has no updates from Loom yet. Update it on that machine.")).toBeTruthy();
+    expect(row('packaged').getByText("Installed without Loom's updates. Update it there.")).toBeTruthy();
+    expect(row('built').getByText('A development build. Update it there.')).toBeTruthy();
+    expect(row('mac').getByText('Loom has no updates on macOS. Update it there.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Update/ })).toBeNull();
   });
 

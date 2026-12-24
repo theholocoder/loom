@@ -16,9 +16,9 @@ const CODE_ENDED: Record<CodeEnd, string> = {
 };
 
 const CANNOT_UPDATE: Record<CannotUpdate, string> = {
-  development: 'it is a development build',
-  package: 'it was installed without its own updates',
-  macos: 'macOS has no updates from Loom yet',
+  development: 'A development build. Update it there.',
+  package: "Installed without Loom's updates. Update it there.",
+  macos: 'Loom has no updates on macOS. Update it there.',
 };
 
 function useAccess(): MachineAccess | undefined {
@@ -219,7 +219,7 @@ function MachineUpdateState({ machine: { number, name, link, update }, onAsk }: 
   const { busy, error, run } = useAction();
   const tooOld = link?.state === 'incompatible' && link.update === 'other';
   if (!update || (link?.state === 'incompatible' && !tooOld)) return null;
-  if (update.state === 'off') return <div className="muted">{`Loom can't update itself there: ${CANNOT_UPDATE[update.cannot]}. Update it on that machine.`}</div>;
+  if (update.state === 'off') return <div className="muted">{CANNOT_UPDATE[update.cannot]}</div>;
   if (update.state === 'checking') return <div className="muted">Looking for an update…</div>;
   if (update.state === 'restarting') return <div className="muted">Restarting to update…</div>;
   return (
