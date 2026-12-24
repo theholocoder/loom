@@ -32,7 +32,7 @@ Two Looms whose link protocols are too far apart use nothing of each other, but 
 
 Fields may be added to these messages, never removed or given another meaning. An unknown update state reads as "no update". When the protocols are too far apart, the owning Loom sends `update`, waits for one `install`, and serves nothing else on that connection.
 
-The owning Loom decides. It refuses when more Sessions are working than the user agreed to stop, counts them again once a download is over, and asks nobody there: no one may be in front of its screen. The other machine names no version and no address: Loom installs only what its own updater found.
+The owning Loom decides. It refuses when more Sessions are working than the user agreed to stop, counts them again once a download is over, checks then that the machine that asked still has access, and asks nobody there: no one may be in front of its screen. The other machine names no version and no address: Loom installs only what its own updater found.
 
 ## Cloning on another machine
 

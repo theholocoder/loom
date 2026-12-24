@@ -340,6 +340,7 @@ button.compaction-pill:hover { background: var(--hover); color: var(--text); }
 .setup-key { color: var(--muted); font-size: 12.5px; }
 .setup-value { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .setup-note { grid-column: 2; font-size: 12.5px; }
+.setup-note > button { margin-left: 8px; }
 .setup .pick, .schedule-form .pick { border: 1px solid var(--line); background: var(--panel2); color: var(--text); max-width: 100%; }
 .setup .pick b, .schedule-form .pick b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .setup button.pick:not(:disabled):hover, .schedule-form button.pick:not(:disabled):hover { border-color: var(--muted); background: var(--hover); }
