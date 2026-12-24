@@ -263,6 +263,14 @@ describe('the machine last used for a Project', () => {
     expect(form().getByText('desk is offline. This Session starts on this machine.')).toBeTruthy();
   });
 
+  it('no longer matters once it is unlinked', () => {
+    const main = start({ ...usedLast(DESK), machines: linkedTo(linkedMachine(desk, { state: 'offline' })), machinesInView: [], projects: [here], sessions: [fixLogin], environments: [environment('native')] });
+    startNewSession();
+    act(() => main.publish('machines', linkedTo()));
+    expect(form().queryByText(/This Session starts on/)).toBeNull();
+    expect(machine()).toBeNull();
+  });
+
   it('is not shared with another checkout of the same repository', async () => {
     const second = project(2, 'loom-again', here.forge.remote);
     const main = start({ ...usedLast(DESK), projects: [here, second, there] });
@@ -431,6 +439,20 @@ describe('what the picked machine offers', () => {
     const params = await started(main);
     expect(params).toMatchObject({ projectId: there.id, agent: 'OpenCode' });
     expect(params).not.toHaveProperty('model');
+  });
+
+  it('keeps the agent a model was picked for when its default agent is another', async () => {
+    const both = agents('OpenCode', 'Codex');
+    const main = start(
+      { projects: [here, { ...there, defaultAgent: 'Codex' }], environments: [environment('native', { agents: both }), environment(nameOnMachine(DESK, 'native'), { agents: both })] },
+      { 'projects.models': () => [model('big')] },
+    );
+    startNewSession();
+    fireEvent.click(form().getByRole('button', { name: /^Agent options/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'big' }));
+    typeIn(composer(), 'Do it');
+    pickMachine('desk');
+    expect(await started(main)).toMatchObject({ projectId: there.id, agent: 'OpenCode', model: 'big' });
   });
 
   it('is still checked when the form is left meanwhile', async () => {

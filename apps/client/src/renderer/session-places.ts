@@ -16,6 +16,7 @@ export interface StartingPlace {
 
 export interface SessionPlaces {
   machinesFor: (project: ShownProject) => MachineChoice[];
+  isHereOrLinked: (machine: MachineNumber) => boolean;
   nameOf: (machine: MachineNumber) => string;
   on: (project: ShownProject, machine: MachineNumber) => ShownProject | undefined;
   startFrom: (project: ShownProject, purpose?: Purpose) => StartingPlace;
@@ -30,7 +31,7 @@ export function useSessionPlaces(): SessionPlaces {
   const lastMachines = useTopic('settings')?.lastMachines ?? {};
   const linked = useUsableMachines();
   const linkedAs = (number: MachineNumber) => linked.find((machine) => machine.number === number);
-  const isKnown = (number: MachineNumber) => number === THIS_MACHINE || linkedAs(number) !== undefined;
+  const isHereOrLinked = (number: MachineNumber) => number === THIS_MACHINE || linkedAs(number) !== undefined;
   const nameOf = (number: MachineNumber) => (number === THIS_MACHINE ? THIS_MACHINE_LABEL : (linkedAs(number)?.name ?? 'Unlinked machine'));
 
   const on = (project: ShownProject, machine: MachineNumber) => sameProject(project, projects).find(({ id }) => machineOf(id) === machine);
@@ -40,7 +41,7 @@ export function useSessionPlaces(): SessionPlaces {
     const problem = machine && linkProblem(machine.link, machine.name);
     if (problem) return problem;
     const there = on(project, number);
-    if (!there) return isKnown(number) ? `${nameOf(number)} no longer has this Project.` : 'That machine is no longer linked.';
+    if (!there) return isHereOrLinked(number) ? `${nameOf(number)} no longer has this Project.` : 'That machine is no longer linked.';
     return forIssue && there.forge.state !== 'available' ? `${nameOf(number)} can’t read the issues of this Project.` : undefined;
   };
 
@@ -59,7 +60,7 @@ export function useSessionPlaces(): SessionPlaces {
     const identity = sharedIdentity(project, projects);
     const last = identity === null ? undefined : lastMachines[identity];
     const found = ready.find(({ id }) => machineOf(id) === last) ?? ready[0] ?? project;
-    const moved = last !== undefined && isKnown(last) && machineOf(found.id) !== last;
+    const moved = last !== undefined && isHereOrLinked(last) && machineOf(found.id) !== last;
     return { project: found, ...(moved && { insteadOf: { machine: last, purpose } }) };
   };
 
@@ -77,5 +78,5 @@ export function useSessionPlaces(): SessionPlaces {
     api.invoke('settings.set', { lastMachines: { [identity]: machine } }).catch((error: unknown) => console.error('could not keep the machine last used:', error));
   };
 
-  return { machinesFor, nameOf, on, startFrom, toReadIssues, whyNot, remember };
+  return { machinesFor, isHereOrLinked, nameOf, on, startFrom, toReadIssues, whyNot, remember };
 }

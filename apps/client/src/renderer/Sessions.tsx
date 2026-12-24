@@ -366,16 +366,17 @@ export function NewSession({
   const agentsOff = useAgentsOff(chosen?.checkout.environmentId);
   const readyAgents = readyAgentsOf(environments, chosen, agentsOff);
   const [pickedAgent, setPickedAgent] = useState<string | undefined>(restored?.agent);
-  const agent = agentAmong(readyAgents, pickedAgent, agentsOff.includes(chosen?.defaultAgent ?? '') ? undefined : chosen?.defaultAgent);
-  const agentName = agent ?? 'the agent';
-  const defaultPick = agent !== undefined && agent === chosen?.defaultAgent ? chosen.defaultModel : undefined;
-  const models = useCheckoutModels(chosen?.id, agent);
   const [modelPick, setModel] = useState<string | undefined>(restored?.model);
   const [effortPick, setEffort] = useState<string | undefined>(restored?.effort);
   const [modelAgent, setModelAgent] = useState(restored?.modelAgent ?? restored?.agent);
+  const [primaryAgentPick, setPickedPrimaryAgent] = useState<AgentPicks['primaryAgent']>(restored?.primaryAgent);
+  const agentOfPicks = modelPick !== undefined || effortPick !== undefined ? modelAgent : primaryAgentPick?.agent;
+  const agent = agentAmong(readyAgents, pickedAgent ?? agentOfPicks, agentsOff.includes(chosen?.defaultAgent ?? '') ? undefined : chosen?.defaultAgent);
+  const agentName = agent ?? 'the agent';
+  const defaultPick = agent !== undefined && agent === chosen?.defaultAgent ? chosen.defaultModel : undefined;
+  const models = useCheckoutModels(chosen?.id, agent);
   const forOtherAgent = !unreachable && modelAgent !== undefined && modelAgent !== agent;
   const primaryAgents = useCheckoutPrimaryAgents(chosen?.id, agent);
-  const [primaryAgentPick, setPickedPrimaryAgent] = useState<AgentPicks['primaryAgent']>(restored?.primaryAgent);
   const agentPicks: AgentPicks = { ...(!forOtherAgent && { model: modelPick, effort: effortPick }), primaryAgent: primaryAgentPick };
   const agentCarried = moved ? agentPicksThere(agentPicks, { agent, defaultModel: defaultPick?.model, models: models.listed, primaryAgents: primaryAgents.listed }) : { kept: agentPicks, checking: false };
   const { model: pickedModel, effort: pickedEffort, primaryAgent: pickedPrimaryAgent } = agentCarried.kept;
@@ -444,7 +445,7 @@ export function NewSession({
   const machineChosen = machineOf(chosen?.id ?? THIS_MACHINE);
   const machineName = places.nameOf(machineChosen);
   const showsMachine = hasLinkedMachines || machineChosen !== THIS_MACHINE;
-  const whyInstead = chosen && insteadOf && places.whyNot(chosen, insteadOf.machine, insteadOf.purpose);
+  const whyInstead = found && insteadOf && places.isHereOrLinked(insteadOf.machine) ? places.whyNot(found, insteadOf.machine, insteadOf.purpose) : undefined;
   const whyAway = chosen && !machine?.reconnecting ? places.whyNot(chosen, machineChosen) : undefined;
   const pickWorkingCopy = (choice: FormWorkingCopy) => {
     if (pickedPlace === 'checkout') setExisting(undefined);
