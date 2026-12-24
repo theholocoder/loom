@@ -54,6 +54,8 @@ img.proj-avatar { object-fit: cover; }
 .machine-tag { flex: none; max-width: 40%; gap: 4px; color: var(--muted); font-size: 12px; font-weight: 400; }
 .machine-tag svg { flex: none; }
 .machine-switch { flex: none; }
+.machine-to-update { display: flex; align-items: flex-start; gap: 6px; width: 100%; padding: 6px 8px; border: 0; background: none; color: var(--wait); font-size: 12.5px; text-align: left; }
+.machine-to-update svg { flex: none; margin-top: 2px; }
 .chip.reconnecting { color: var(--wait); }
 .reconnecting svg { animation: spin 1.4s linear infinite; }
 .chip { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; padding: 1px 7px; border-radius: 10px; background: var(--panel2); color: var(--muted); white-space: nowrap; }

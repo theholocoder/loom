@@ -175,12 +175,13 @@ export function LinkedMachines() {
   );
 }
 
-function MachineRow({ machine: { number, name, address, link, version, reachesThis }, accessOn, onRemove }: { machine: LinkedMachine; accessOn: boolean; onRemove: () => void }) {
+function MachineRow({ machine: { number, name, address, link, version, reachesThis, lacksSome, notSeenYet }, accessOn, onRemove }: { machine: LinkedMachine; accessOn: boolean; onRemove: () => void }) {
   return (
     <tr>
       <td>
         <TextSetting label={`Name of ${name}`} stored={name} save={(api, value) => api.invoke('machines.rename', { number, name: value })} />
         {reachesThis && <div className="muted">{accessOn ? 'Can use this machine' : 'Can use this machine when access is on'}</div>}
+        {notSeenYet && <div className="muted">It hasn't connected yet. If linking failed there, link it again with a new code, or remove it.</div>}
       </td>
       <td>
         {address === null ? (
@@ -189,7 +190,10 @@ function MachineRow({ machine: { number, name, address, link, version, reachesTh
           <TextSetting label={`Address of ${name}`} stored={address} save={(api, value) => api.invoke('machines.setAddress', { number, address: value })} />
         )}
       </td>
-      <td>{link ? <MachineState link={link} name={name} /> : <span className="muted">This machine can't use it</span>}</td>
+      <td>
+        {link ? <MachineState link={link} name={name} /> : <span className="muted">This machine can't use it</span>}
+        {lacksSome && link?.state === 'connected' && <div className="muted">Update Loom there to use all of it from here.</div>}
+      </td>
       <td>{version ? <span className="tech">{version}</span> : <span className="muted">—</span>}</td>
       <td>
         <button type="button" aria-label={`Remove ${name}`} onClick={onRemove}>

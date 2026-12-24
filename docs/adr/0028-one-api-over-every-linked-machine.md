@@ -12,6 +12,10 @@ The main process of the linked Loom does the rest. It merges the lists of every 
 
 A Loom serves its links from its own API, never from the merged one: a machine linked to it reaches its Sessions, and not those of the machines it is linked to. It refuses every command and topic outside `session-machine`.
 
+## Versions
+
+Each Loom says which features it has when it connects, and the interface asks `useMachineHas` before it offers one that came later. When an older Loom gets a command or a topic it has never heard of, it says so, apart from a refusal: the command fails with "Loom on desk is too old for this", the topic stays without a value, and Settings says to update that machine.
+
 ## Transport
 
 The two Looms speak TLS 1.3, from Node, each with a self-signed certificate over a key it made once. They ignore names and authorities, and compare the public key with the one kept when they linked. The one-time code has 80 random bits. Each side proves that it knows the code with an HMAC over both public keys, so a machine in the middle can neither use its own key nor guess the code offline.

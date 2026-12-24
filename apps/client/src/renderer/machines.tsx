@@ -1,4 +1,4 @@
-import { Monitor } from 'lucide-react';
+import { Monitor, TriangleAlert } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import type { EnvironmentStatus, Session } from '../shared/api';
 import { machineOf, machineOfName, THIS_MACHINE, type MachineNumber } from '../shared/machine-ids';
@@ -30,6 +30,10 @@ export function useReachableMachines(): LinkedMachine[] {
 export function useMachineHas(number: MachineNumber, feature: string): boolean {
   const machine = useReachableMachines().find((linked) => linked.number === number);
   return number === THIS_MACHINE || !!machine?.features?.includes(feature);
+}
+
+export function useMachinesToUpdate(): { number: MachineNumber; text: string }[] {
+  return useReachableMachines().flatMap(({ number, name, link }) => (link?.state === 'incompatible' ? [{ number, text: updateNeeded(link.update, name) }] : []));
 }
 
 export function linkProblem(link: LinkState, name: string): string | undefined {
@@ -76,6 +80,15 @@ export function MachineTag({ id }: { id: number }) {
       <span className="ellipsis">{machine.name}</span>
     </span>
   );
+}
+
+export function MachinesToUpdate({ onOpen }: { onOpen: () => void }) {
+  return useMachinesToUpdate().map(({ number, text }) => (
+    <button key={number} type="button" className="machine-to-update" onClick={onOpen}>
+      <TriangleAlert className="sm" aria-hidden="true" />
+      <span>{text}</span>
+    </button>
+  ));
 }
 
 const ALL_MACHINES = 'all';

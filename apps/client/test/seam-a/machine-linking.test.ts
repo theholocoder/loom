@@ -7,8 +7,9 @@ import type * as PrivateAddresses from '../../src/main/machines/private-addresse
 import { loadIdentity } from '../../src/main/machines/identity';
 import { LinkStore } from '../../src/main/machines/link-store';
 import { linkProof, newLinkCode, newNonce, readLinkCode } from '../../src/main/machines/link-code';
+import { Wire } from '../../src/main/machines/wire';
 import { ManualClock, tempDir } from './harness';
-import { linkIs, linkTwo, reachedBack, reachedLoom, showCode, silentAddress, startMachine, stranger } from './loopback-links';
+import { cableTo, linkIs, linkTwo, reachedBack, reachedLoom, showCode, silentAddress, startMachine, stranger } from './loopback-links';
 
 const seenFrom = vi.hoisted(() => ({ address: undefined as string | undefined, apart: 0 }));
 vi.mock('../../src/main/machines/private-addresses', async (original) => {
@@ -96,6 +97,53 @@ describe('linking two machines', () => {
     workstation.loom.commands['sessions.list'] = () => ['on the workstation'];
     expect(await reachedLoom(workstation, 1)!.api.invoke('sessions.list')).toEqual(['on the laptop']);
     expect(await toWorkstation.invoke('sessions.list')).toEqual(['on the workstation']);
+  });
+
+  it('keeps a link whose last step was lost, which works once the other machine kept it', async () => {
+    const clock = new ManualClock();
+    const [laptop, workstation] = [await startMachine(clock, { name: 'laptop' }), await startMachine(clock)];
+    const code = await showCode(workstation);
+    const cable = await cableTo(workstation.access().port);
+    const kept = workstation.until(({ linked }) => linked.length === 1);
+    const sendLast = vi.spyOn(Wire.prototype, 'sendLast').mockImplementationOnce(function (this: Wire<{ type: string }, { type: string }>) {
+      this.close();
+    });
+    await expect(laptop.machines.commands['machines.link']({ address: cable.address, code, reachesThis: false })).rejects.toThrow("The connection dropped at the last step. If workstation doesn't connect below, link it again with a new code.");
+    expect(sendLast).toHaveBeenCalledTimes(1);
+    sendLast.mockRestore();
+    await kept;
+    await laptop.until(linkIs('connected'));
+    await workstation.until(({ linked }) => linked[0]!.notSeenYet === undefined);
+  });
+
+  it('shows a link the other machine did not keep, and a new code repairs it in place', async () => {
+    const clock = new ManualClock();
+    const [laptop, workstation] = [await startMachine(clock, { name: 'laptop' }), await startMachine(clock)];
+    const code = await showCode(workstation);
+    const store = (workstation.machines as unknown as { store: LinkStore }).store;
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const keep = vi.spyOn(store, 'link').mockRejectedValueOnce(new Error('the disk is full'));
+    await expect(laptop.machines.commands['machines.link']({ address: workstation.address(), code, reachesThis: false })).rejects.toThrow('The connection dropped at the last step');
+    keep.mockRestore();
+    errors.mockRestore();
+    const { linked } = await laptop.until(linkIs('offline'));
+    expect(linked).toMatchObject([{ number: 1, name: 'workstation', link: { state: 'offline', reason: 'refused' } }]);
+    expect(workstation.linked()).toEqual([]);
+    await linkTwo(laptop, workstation);
+    expect(laptop.linked()).toMatchObject([{ number: 1 }]);
+  });
+
+  it('says on the machine that showed the code that the other has not come yet', async () => {
+    const clock = new ManualClock();
+    const [laptop, workstation] = [await startMachine(clock, { name: 'laptop' }), await startMachine(clock)];
+    const code = await showCode(workstation);
+    const store = (laptop.machines as unknown as { store: LinkStore }).store;
+    const keep = vi.spyOn(store, 'link').mockRejectedValueOnce(new Error('the disk is full'));
+    await expect(laptop.machines.commands['machines.link']({ address: workstation.address(), code, reachesThis: false })).rejects.toThrow('the disk is full');
+    keep.mockRestore();
+    expect(workstation.linked()).toMatchObject([{ name: 'laptop', notSeenYet: true }]);
+    await linkTwo(laptop, workstation);
+    expect(workstation.linked()[0]).not.toHaveProperty('notSeenYet');
   });
 
   it('refuses a wrong code, and leaves access to this machine as it was', async () => {

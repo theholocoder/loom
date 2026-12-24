@@ -24,6 +24,7 @@ export interface Answer {
   result?: unknown;
   error?: string;
   expected?: boolean;
+  unknown?: boolean;
 }
 
 interface LinkingMessages {
@@ -52,7 +53,7 @@ interface OwnerMessages extends LinkingAnswers {
   hello: { hello: Hello };
   answer: { id: string; answer: Answer };
   value: { id: number; value?: unknown };
-  ended: { id: number };
+  ended: { id: number; unknown?: boolean };
   ping: {};
 }
 
@@ -74,6 +75,7 @@ const digest = text(/^[0-9a-f]{64}$/);
 const name = text(/^[\w.]{1,100}$/);
 const count: Read<number> = (value) => (Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : undefined);
 const port: Read<number> = (value) => (isPort(value) ? value : undefined);
+const flag: Read<boolean> = (value) => value === true;
 const plainObject: Read<object> = (value) => (typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Uint8Array) ? value : undefined);
 const refusal: Read<Refusal> = (value) => (value === 'code' ? 'code' : typeof value === 'string' ? 'not-linked' : undefined);
 
@@ -94,7 +96,7 @@ const answer: Read<Answer> = (value) => {
   const given = plainObject(value) as Record<string, unknown> | undefined;
   if (!given) return undefined;
   if (given.error === undefined) return { result: given.result };
-  return typeof given.error === 'string' ? { error: given.error, expected: given.expected === true } : undefined;
+  return typeof given.error === 'string' ? { error: given.error, expected: given.expected === true, ...(given.unknown === true && { unknown: true }) } : undefined;
 };
 
 const LINKED_SHAPES: Shapes<LinkedMessages> = {
@@ -117,7 +119,7 @@ const OWNER_SHAPES: Shapes<OwnerMessages> = {
   refused: { reason: refusal },
   answer: { id: uuid, answer },
   value: { id: count, value: { any: true } },
-  ended: { id: count },
+  ended: { id: count, unknown: { optional: flag } },
   ping: {},
 };
 

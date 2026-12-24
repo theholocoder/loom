@@ -46,6 +46,7 @@ export class Machines {
   readonly topic: Topic<MachinesValue>;
   readonly commands: { [C in MachineCommandName]: (params: Commands[C]['params']) => Promise<Commands[C]['result']> };
   private readonly served = new Map<MachineNumber, ServedLoom>();
+  private readonly awaited = new Set<MachineNumber>();
   private readonly reached = new Map<MachineNumber, ReachedLoom>();
   private readonly code: LinkCode;
   private readonly run = randomUUID();
@@ -125,7 +126,7 @@ export class Machines {
         ...(ended && { codeEnded: ended }),
         ...(this.problem !== undefined && { problem: this.problem }),
       },
-      linked: this.store.all().map((link) => this.reached.get(link.number)?.machine ?? notReached(link)),
+      linked: this.store.all().map((link) => ({ ...(this.reached.get(link.number)?.machine ?? notReached(link)), ...(this.awaited.has(link.number) && { notSeenYet: true as const }) })),
     };
   }
 
@@ -233,6 +234,7 @@ export class Machines {
     if (first.type === 'link') return this.linkFrom(caller, first.nonce);
     const link = this.store.access.on ? this.store.allowed(key) : undefined;
     if (first.type !== 'hello' || !link) return wire.sendLast({ type: 'refused', reason: 'not-linked' });
+    if (this.awaited.delete(link.number)) this.publish();
     wire.send({ type: 'hello', hello: this.hello() });
     if (loomToUpdate(this.hello().protocol, first.hello.protocol)) return this.heard(link.number, first.hello);
     caller.known();
@@ -256,7 +258,7 @@ export class Machines {
     const address = accepted.port === undefined ? undefined : machineAddressText({ host: caller.address, port: accepted.port });
     await this.inTurn(async () => {
       if (caller.wire.closed) throw new WireClosed();
-      await this.keepLink(caller.key, accepted.hello, { reachesThis: true, ...(address !== undefined && { address }) });
+      await this.keepLink(caller.key, accepted.hello, { reachesThis: true, ...(address !== undefined && { address }) }, true);
     });
     caller.wire.sendLast({ type: 'linked' });
   }
@@ -309,12 +311,13 @@ export class Machines {
     const answeredInTime = answersWithin(LINKING_WITHIN_MS, dialled, clock);
     try {
       if (key === identity.publicKey) throw new UserError('That is the address of this machine. Type the one of the other machine.');
-      const hello = await linkWithCode(wire, code, { connecting: identity.publicKey, showing: key }, { hello: this.hello(), ...(port !== undefined && { port }) });
+      const { hello, confirmed } = await linkWithCode(wire, code, { connecting: identity.publicKey, showing: key }, { hello: this.hello(), ...(port !== undefined && { port }) });
       await this.inTurn(async () => {
         await this.keepLink(key, hello, { address: machineAddressText(address), ...(port !== undefined && { reachesThis: true }) });
         if (this.accessWhileLinking) await this.store.keepAccess({ on: true });
         this.accessWhileLinking = false;
       });
+      if (!confirmed) throw new UserError(`The connection dropped at the last step. If ${hello.name} doesn't connect below, link it again with a new code.`);
     } catch (error) {
       if (error instanceof WireClosed) throw new UserError('The other machine closed the connection. Show a new code there, and try again.');
       throw error;
@@ -324,8 +327,9 @@ export class Machines {
     }
   }
 
-  private async keepLink(key: PublicKey, hello: Hello, change: { address?: string; reachesThis?: true }): Promise<void> {
+  private async keepLink(key: PublicKey, hello: Hello, change: { address?: string; reachesThis?: true }, awaited = false): Promise<void> {
     const { number } = await this.store.link(key, hello, change);
+    if (awaited) this.awaited.add(number);
     if (change.address !== undefined) await this.reach(number);
     this.publish();
   }
@@ -387,6 +391,7 @@ export class Machines {
     this.reached.delete(number);
     this.served.get(number)?.leave();
     this.served.delete(number);
+    this.awaited.delete(number);
     this.publish();
     await removedFromDatabase;
   }

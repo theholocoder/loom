@@ -73,12 +73,12 @@ import { useReplaceDraft } from './ReplaceDraft';
 import { awaitsAnswer, canMarkUnread, NewSessionContext } from './SessionMenu';
 import { openable } from './SessionDetails';
 import { ContextMenuHost } from './ContextMenu';
-import { GIT_PAGE_ID, Settings } from './Settings';
+import { GIT_PAGE_ID, MACHINES_PAGE_ID, Settings } from './Settings';
 import { useLeftoverNotice } from './LeftoverWorktrees';
 import { useAgentRecoveredToasts } from './AgentRecovery';
 import { useCleanupNotice } from './Archive';
 import { useNestedSessionToasts } from './NestedSessions';
-import { runsHere, useMachineFilter } from './machines';
+import { MachinesToUpdate, runsHere, useMachineFilter } from './machines';
 import { useSessionPlaces } from './session-places';
 import { groupIdOf, onePerGroup, sameProject, useShownProjects, type ShownProject } from './shown-projects';
 import { canSnooze, isSnoozed } from './Snooze';
@@ -466,6 +466,7 @@ function Workspace() {
                   {bindings.palette && <kbd>{shortcutLabel(bindings.palette)}</kbd>}
                 </button>
                 {machineFilter.select}
+                <MachinesToUpdate onOpen={() => openPage('settings', MACHINES_PAGE_ID)} />
               </div>
             </>
           ) : (

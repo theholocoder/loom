@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { createServer } from 'node:tls';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { LoomApi, Session, TerminalOutput, TranscriptItem } from '../../src/shared/api';
 import { UserError } from '../../src/shared/errors';
+import * as linkAccess from '../../src/shared/link-access';
 import { tlsOptions } from '../../src/main/machines/dial';
 import { loadIdentity } from '../../src/main/machines/identity';
 import { encodeLinkFrame } from '../../src/main/machines/link-frames';
@@ -84,11 +86,15 @@ describe('what a linked machine may use', () => {
     const run = '123e4567-e89b-42d3-a456-426614174000';
     caller.send({ type: 'hello', hello: { protocol: { version: 1, oldest: 1 }, app: '1.0.0', name: 'laptop', features: [], run } });
     expect(await caller.next()).toMatchObject({ type: 'hello' });
-    for (const command of ['dialogs.chooseFolder', 'settings.set', 'sessions.openInTerminal', 'machines.newCode', 'database.restoreLatestSnapshot', 'toString']) {
+    for (const command of ['dialogs.chooseFolder', 'settings.set', 'sessions.openInTerminal', 'machines.newCode', 'database.restoreLatestSnapshot']) {
       caller.send({ type: 'command', id: crypto.randomUUID(), command, params: {} });
       expect(await caller.next()).toMatchObject({ type: 'answer', answer: { error: "This isn't available from another machine.", expected: true } });
     }
-    for (const [id, topic] of ['settings', 'machines', 'usage', 'constructor'].entries()) {
+    caller.send({ type: 'command', id: crypto.randomUUID(), command: 'toString', params: {} });
+    expect(await caller.next()).toMatchObject({ type: 'answer', answer: { expected: true, unknown: true } });
+    caller.send({ type: 'subscribe', id: 9, topic: 'constructor' });
+    expect(await caller.next()).toEqual({ type: 'ended', id: 9, unknown: true });
+    for (const [id, topic] of ['settings', 'machines', 'usage'].entries()) {
       caller.send({ type: 'subscribe', id, topic });
       expect(await caller.next()).toEqual({ type: 'ended', id });
     }
@@ -390,6 +396,7 @@ describe('two versions of Loom', () => {
     const [laptop] = await linkedAs({ protocol: { version: 3, oldest: 2 }, features: ['clone', 'update'] }, { protocol: { version: 2, oldest: 1 }, features: ['clone'] });
     await laptop.until(linkIs('connected'));
     expect([...reachedLoom(laptop, 1)!.features]).toEqual(['clone']);
+    expect(laptop.linked()[0]!.features).toEqual(['clone']);
   });
 
   it.each([
@@ -401,6 +408,43 @@ describe('two versions of Loom', () => {
     expect(laptop.linked()[0]).toMatchObject({ link: { state: 'incompatible', update }, version: '9.0.0' });
     await expect(reachedLoom(laptop, 1)!.api.invoke('sessions.list')).rejects.toThrow(message);
     expect(workstation.loom.invoked).toEqual([]);
+  });
+});
+
+describe('what an older Loom does not know', () => {
+  const askWhatIsNew = async () => {
+    const caller = await linked();
+    const { laptop, workstation, clock } = caller;
+    const old = await stranger(workstation, clock, await loadIdentity(laptop.userDataDir));
+    old.send({ type: 'hello', hello: { protocol: { version: 1, oldest: 1 }, app: '9.0.0', name: 'laptop', features: [], run: randomUUID() } });
+    expect(await old.next()).toMatchObject({ type: 'hello' });
+    return old;
+  };
+
+  it('is told apart from what it refuses, for a command and for a topic', async () => {
+    const newer = await askWhatIsNew();
+    newer.send({ type: 'command', id: randomUUID(), command: 'sessions.teleport' });
+    expect(await newer.next()).toMatchObject({ type: 'answer', answer: { expected: true, unknown: true } });
+    newer.send({ type: 'command', id: randomUUID(), command: 'settings.set' });
+    expect((await newer.next()) as object).not.toHaveProperty('answer.unknown');
+    newer.send({ type: 'subscribe', id: 1, topic: 'teleports' });
+    expect(await newer.next()).toEqual({ type: 'ended', id: 1, unknown: true });
+    newer.send({ type: 'subscribe', id: 2, topic: 'settings' });
+    expect(await newer.next()).toEqual({ type: 'ended', id: 2 });
+  });
+
+  it.each(['command', 'topic'] as const)('is said in plain words, and shown in Settings, for a %s', async (kind) => {
+    const { laptop, api } = await linked();
+    expect(laptop.linked()[0]).not.toHaveProperty('lacksSome');
+    const known = vi.spyOn(linkAccess, kind === 'command' ? 'knowsCommand' : 'knowsTopic').mockReturnValue(false);
+    const told = laptop.until(({ linked }) => linked[0]?.lacksSome === true);
+    const values: unknown[] = [];
+    if (kind === 'command') await expect(api.invoke('sessions.list')).rejects.toMatchObject({ message: 'Loom on workstation is too old for this. Update it there.', expected: true });
+    else api.subscribe('sessions', (list) => values.push(list));
+    await told;
+    known.mockRestore();
+    expect(values).toEqual([]);
+    expect(laptop.linked()[0]!.link).toEqual({ state: 'connected' });
   });
 });
 

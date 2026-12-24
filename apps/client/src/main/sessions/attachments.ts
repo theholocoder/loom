@@ -21,12 +21,15 @@ import {
 } from '../../shared/api';
 import { PAGE_SOURCE_NAME } from '../../shared/pages';
 import type { PromptFile } from '../agents/adapter';
+import type { Clock, TimerHandle } from '../clock';
 import type { BridgeCall } from '../environments/exec';
 import { uploadFile } from '../environments/upload';
 
 export const ATTACHMENTS_FOLDER = 'attachments';
 
 const UPLOADS_FOLDER = 'uploads';
+
+const UPLOADS_LEFT_MS = 30 * 60_000;
 
 const COPY_TIMEOUT_MS = 5 * 60_000;
 
@@ -63,7 +66,12 @@ export function isKeptByLoom(userDataDir: string, path: string): boolean {
 }
 
 export class Attachments {
-  constructor(private readonly userDataDir: string) {}
+  private clearing: TimerHandle | undefined;
+
+  constructor(
+    private readonly userDataDir: string,
+    private readonly clock: Clock,
+  ) {}
 
   async store(sessionId: number, attachments: NewAttachment[]): Promise<Attachment[]> {
     const stored: Attachment[] = [];
@@ -102,6 +110,7 @@ export class Attachments {
     if (!(data instanceof Uint8Array) || !Number.isSafeInteger(offset) || offset < 0) throw new Error('An upload needs its bytes and where they go.');
     if (path !== undefined && !this.isUpload(path)) throw new Error('This is not an upload of an attachment.');
     if (offset + data.byteLength > MAX_ATTACHMENT_BYTES) throw new UserError(`An attachment is at most ${bytesLabel(MAX_ATTACHMENT_BYTES)}.`);
+    this.clearUploadsLeft();
     const folder = join(this.userDataDir, UPLOADS_FOLDER);
     await mkdir(folder, { recursive: true });
     const upload = path ?? join(folder, randomUUID());
@@ -112,6 +121,19 @@ export class Attachments {
       await file.close();
     }
     return { path: upload };
+  }
+
+  close(): void {
+    if (this.clearing !== undefined) this.clock.clearTimeout(this.clearing);
+    this.clearing = undefined;
+  }
+
+  private clearUploadsLeft(): void {
+    this.close();
+    this.clearing = this.clock.setTimeout(() => {
+      this.clearing = undefined;
+      this.clearUploads().catch((error: unknown) => console.warn('could not clear the unfinished uploads:', error));
+    }, UPLOADS_LEFT_MS);
   }
 
   async clearUploads(): Promise<void> {

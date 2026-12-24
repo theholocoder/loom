@@ -190,4 +190,14 @@ describe('a window a linked machine broke', () => {
     fireEvent.click(within(screen.getByRole('alertdialog', { name: /Remove workstation/ })).getByRole('button', { name: 'Remove' }));
     expect(await screen.findByText('the disk is full')).toBeTruthy();
   });
+
+  it('says when a connected machine is too old for all of this one, and when one has not come yet', () => {
+    openMachines(on, [
+      { ...workstation, lacksSome: true },
+      { number: 2, name: 'tablet', address: null, link: null, reachesThis: true, notSeenYet: true },
+    ]);
+    expect(row('workstation').getByText('Connected')).toBeTruthy();
+    expect(row('workstation').getByText('Update Loom there to use all of it from here.')).toBeTruthy();
+    expect(row('tablet').getByText("It hasn't connected yet. If linking failed there, link it again with a new code, or remove it.")).toBeTruthy();
+  });
 });

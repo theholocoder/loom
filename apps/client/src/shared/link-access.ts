@@ -187,6 +187,14 @@ export type CommandsWith<A extends LinkAccess> = { [C in CommandName]: (typeof C
 
 export type TopicsWith<A extends LinkAccess> = { [T in TopicName]: (typeof TOPIC_ACCESS)[T] extends A ? T : never }[TopicName];
 
+export function knowsCommand(command: string): boolean {
+  return Object.hasOwn(COMMAND_ACCESS, command);
+}
+
+export function knowsTopic(topic: string): boolean {
+  return Object.hasOwn(TOPIC_ACCESS, topic);
+}
+
 export function commandAccess(command: string): LinkAccess {
   return Object.hasOwn(COMMAND_ACCESS, command) ? COMMAND_ACCESS[command as CommandName] : 'unavailable';
 }

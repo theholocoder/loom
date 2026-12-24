@@ -499,7 +499,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     ask: (id, site) => sessionService.askSite(id, site),
   });
   const browser = new Browser({ engine: options.browser, on: () => settingsService.value.browser, session: sessionOf, sites });
-  const attachments = new Attachments(options.userDataDir);
+  const attachments = new Attachments(options.userDataDir, options.clock);
   await attachments.clearUploads().catch((error: unknown) => console.warn('could not clear the unfinished uploads:', error));
   const browserTools = new BrowserTools({
     browser,
@@ -967,6 +967,7 @@ async function startLoom(options: LoomOptions, db: LoomDatabase, database: Topic
     api,
     close: async () => {
       await machines.stop();
+      attachments.close();
       unwatchFirstReady();
       await adoptingDefaultAgent;
       updates.stop();

@@ -16,6 +16,8 @@ export interface LinkedMachine {
   version?: string;
   reachesThis: boolean;
   features?: string[];
+  lacksSome?: true;
+  notSeenYet?: true;
 }
 
 export function updateNeeded(update: Extract<LinkState, { state: 'incompatible' }>['update'], name: string): string {

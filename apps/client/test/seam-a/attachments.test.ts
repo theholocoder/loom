@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
-import { git, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import { describe, expect, it, vi } from 'vitest';
+import { Attachments } from '../../src/main/sessions/attachments';
+import { git, ManualClock, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
 import { MAX_ATTACHMENT_BYTES, type EnvironmentStatus, type Session } from '../../src/shared/api';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
@@ -341,6 +342,21 @@ describe('an upload', () => {
     await main.close();
     await startMain({ userDataDir });
     expect(existsSync(path)).toBe(false);
+  });
+
+  it('left unfinished is removed after half an hour with no upload going on', async () => {
+    const clock = new ManualClock();
+    const attachments = new Attachments(tempDir('loom-uploads-'), clock);
+    const { path } = await attachments.upload({ offset: 0, data: bytes('Hello') });
+    clock.advance(20 * 60_000);
+    const { path: next } = await attachments.upload({ offset: 0, data: bytes('Slow') });
+    clock.advance(20 * 60_000);
+    expect([path, next].map((file) => existsSync(file))).toEqual([true, true]);
+    clock.advance(10 * 60_000);
+    await vi.waitFor(() => expect([path, next].map((file) => existsSync(file))).toEqual([false, false]));
+    await attachments.upload({ offset: 0, data: bytes('Again') });
+    attachments.close();
+    expect(clock.nextDue()).toBeUndefined();
   });
 });
 

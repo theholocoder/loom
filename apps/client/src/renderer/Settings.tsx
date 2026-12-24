@@ -757,7 +757,9 @@ const APPEARANCE_ID = 'appearance';
 
 const SESSIONS_PAGE: SettingsPage = { id: 'sessions', title: 'Sessions', icon: MessagesSquare };
 
-const MACHINES_PAGE: SettingsPage = { id: 'machines', title: 'Machines', icon: Laptop };
+export const MACHINES_PAGE_ID = 'machines';
+
+const MACHINES_PAGE: SettingsPage = { id: MACHINES_PAGE_ID, title: 'Machines', icon: Laptop };
 
 export const GIT_PAGE_ID = 'git';
 
