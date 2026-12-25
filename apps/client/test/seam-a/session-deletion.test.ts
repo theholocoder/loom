@@ -1,20 +1,13 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, processEnded, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
+import { git, processEnded, session, signedIn, startMain, tempDir, tempMachine, waitFor, withProject, type Machine } from './harness';
 
 function machineWithClone(): { machine: Machine; origin: string; checkout: string } {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done.'] }, { chunks: ['Again.'] }] } });
   const origin = machine.gitOrigin('billing-api');
   return { machine, origin, checkout: machine.gitClone(origin, 'billing-api') };
-}
-
-async function withProject(machine: Machine, checkout: string, userDataDir?: string) {
-  const main = await startMain({ machine, userDataDir });
-  await waitFor(main.api, 'environments', ready);
-  const project = await main.api.invoke('projects.link', { path: checkout });
-  return { main, project };
 }
 
 const bytes = (text: string) => new TextEncoder().encode(text);

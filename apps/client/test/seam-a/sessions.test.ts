@@ -3,19 +3,13 @@ import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
-import { eventually, ready, session, signedIn, started, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import { eventually, ready, session, signedIn, started, startMain, tempDir, tempMachine, waitFor, withProject, type AcpTurn, type Machine } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
 
 function machineWith(turns: AcpTurn[]): { machine: Machine; checkout: string } {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });
   return { machine, checkout: machine.gitRepo('billing-api') };
-}
-
-async function withProject(machine: Machine, checkout: string, userDataDir?: string) {
-  const main = await started(machine, userDataDir);
-  const project = await main.api.invoke('projects.link', { path: checkout });
-  return { main, project };
 }
 
 const agentText = (items: TranscriptItem[]) =>

@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor } from './harness';
-import { machineWithClone, withProject, pushedByOthers } from './worktrees';
+import { git, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, withProject } from './harness';
+import { machineWithClone, pushedByOthers } from './worktrees';
 
 describe('a worktree Session', () => {
   it("branches from a freshly fetched origin/<default>, whatever the checkout's state, under ~/loom/worktrees", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { processEnded, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, waiting, type Machine, type OpencodeScript } from './harness';
+import { processEnded, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, waiting, withProject, type Machine, type OpencodeScript } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
 import { CONTINUE_PROMPT, IDLE_STOP_MS } from '../../src/main/sessions/sessions';
 
@@ -12,13 +12,6 @@ function machineWith(acp: OpencodeScript['acp']): { machine: Machine; checkout: 
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, models, acp });
   return { machine, checkout: machine.gitRepo('billing-api') };
-}
-
-async function withProject(machine: Machine, checkout: string, userDataDir?: string) {
-  const main = await startMain({ machine, userDataDir });
-  await waitFor(main.api, 'environments', ready);
-  const project = await main.api.invoke('projects.link', { path: checkout });
-  return { main, project };
 }
 
 function agentPids(machine: Machine): number[] {

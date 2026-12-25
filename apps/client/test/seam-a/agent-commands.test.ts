@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ready, signedIn, startMain, tempMachine, waitFor, type Machine, type OpencodeScript } from './harness';
+import { signedIn, tempMachine, waitFor, withProject, type Machine, type OpencodeScript } from './harness';
 
 const commands: NonNullable<OpencodeScript['commands']> = [
   { name: 'review', description: 'review changes [commit|branch|pr], defaults to uncommitted' },
@@ -22,13 +22,6 @@ function machineWith(script: Partial<OpencodeScript> = {}): { machine: Machine; 
     ...script,
   });
   return { machine, checkout: machine.gitRepo('billing-api') };
-}
-
-async function withProject(machine: Machine, checkout: string) {
-  const main = await startMain({ machine });
-  await waitFor(main.api, 'environments', ready);
-  const project = await main.api.invoke('projects.link', { path: checkout });
-  return { main, project };
 }
 
 describe("the agent's commands and skills before a Session exists", () => {

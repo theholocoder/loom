@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { finished, ready, session, signedIn, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type Machine, type StandInModel } from './harness';
+import { finished, ready, session, signedIn, startMain, tempDir, tempMachine, until, waitFor, withProject, type AcpTurn, type Machine, type StandInModel } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
 
 const models: StandInModel[] = [
@@ -12,13 +12,6 @@ function machineWith(turns: AcpTurn[] = [], acp: { holdConfig?: string } = {}): 
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, models, acp: { turns, ...acp } });
   return { machine, checkout: machine.gitRepo('billing-api') };
-}
-
-async function withProject(machine: Machine, checkout: string) {
-  const main = await startMain({ machine });
-  await waitFor(main.api, 'environments', ready);
-  const project = await main.api.invoke('projects.link', { path: checkout });
-  return { main, project };
 }
 
 const modelListings = (machine: Machine) => machine.opencodeRequests().filter((r) => r.path === '/api/model');

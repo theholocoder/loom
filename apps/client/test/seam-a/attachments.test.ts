@@ -4,20 +4,13 @@ import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { Attachments } from '../../src/main/sessions/attachments';
-import { git, ManualClock, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import { git, ManualClock, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, withProject, type AcpTurn, type Machine } from './harness';
 import { MAX_ATTACHMENT_BYTES } from '../../src/shared/api';
 
 function machineWith(turns: AcpTurn[], acp: { images?: boolean } = {}): { machine: Machine; checkout: string } {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns, ...acp } });
   return { machine, checkout: machine.gitRepo('billing-api') };
-}
-
-async function withProject(machine: Machine, checkout: string, userDataDir?: string) {
-  const main = await startMain({ machine, userDataDir });
-  await waitFor(main.api, 'environments', ready);
-  const project = await main.api.invoke('projects.link', { path: checkout });
-  return { main, project };
 }
 
 const copiesOf = (machine: Machine) =>

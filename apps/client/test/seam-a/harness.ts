@@ -390,3 +390,9 @@ export async function started(machine: Machine, userDataDir?: string): Promise<M
   await waitFor(main.api, 'environments', ready);
   return main;
 }
+
+export async function withProject(machine: Machine, checkout: string, userDataDir?: string) {
+  const main = await started(machine, userDataDir);
+  const project = await main.api.invoke('projects.link', { path: checkout });
+  return { main, project };
+}

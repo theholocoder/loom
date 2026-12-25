@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { eventually, git, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type ForgeCliScript, type Machine } from './harness';
+import { eventually, git, session, signedIn, startMain, tempDir, tempMachine, waitFor, withProject, type AcpTurn, type ForgeCliScript } from './harness';
 import type { Issue } from '../../src/shared/api';
 
 const loginBug: Issue = {
@@ -10,13 +10,6 @@ const loginBug: Issue = {
 };
 const darkMode: Issue = { number: 7, title: 'Dark mode', body: 'Assigned to someone else.', url: 'https://github.com/theholocoder/loom/issues/7' };
 const issues: ForgeCliScript['issues'] = [loginBug, darkMode];
-
-async function withProject(machine: Machine, checkout: string, userDataDir?: string) {
-  const main = await startMain({ machine, userDataDir });
-  await waitFor(main.api, 'environments', ready);
-  const project = await main.api.invoke('projects.link', { path: checkout });
-  return { main, project };
-}
 
 function machineOn(cli: 'gh' | 'glab', origin: string, turns: AcpTurn[] = [{ chunks: ['On it.'] }]) {
   const machine = tempMachine();

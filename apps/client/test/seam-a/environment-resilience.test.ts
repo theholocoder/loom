@@ -2,7 +2,7 @@
 // one that can't start leaves its Sessions Waiting (error) with Retry. These
 // tests kill only the bridge processes their own main started, by handle.
 import { describe, expect, it } from 'vitest';
-import { ready, realBridgePath, session, signedIn, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
+import { ready, realBridgePath, session, signedIn, startMain, tempDir, tempMachine, until, waitFor, withProject, type AcpTurn, type MainHarness, type Machine } from './harness';
 import type { EnvironmentStatus } from '../../src/shared/api';
 
 const native = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')!;
@@ -12,13 +12,6 @@ function machineWith(turns: AcpTurn[]): { machine: Machine; checkout: string } {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });
   return { machine, checkout: machine.gitRepo('billing-api') };
-}
-
-async function withProject(machine: Machine, checkout: string) {
-  const main = await startMain({ machine });
-  await waitFor(main.api, 'environments', ready);
-  const project = await main.api.invoke('projects.link', { path: checkout });
-  return { main, project };
 }
 
 const sessionNow = async (main: MainHarness, id: number) => (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;

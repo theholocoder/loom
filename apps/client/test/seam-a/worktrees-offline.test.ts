@@ -1,8 +1,8 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, session, signedIn, tempMachine, waitFor, type Machine } from './harness';
+import { git, session, signedIn, tempMachine, waitFor, withProject, type Machine } from './harness';
 import { splitDetails } from '../../src/shared/errors';
-import { machineWithClone, withProject, pushedByOthers } from './worktrees';
+import { machineWithClone, pushedByOthers } from './worktrees';
 
 function offlineClone(): { machine: Machine; checkout: string } {
   const { machine, origin, checkout } = machineWithClone();

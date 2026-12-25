@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, processEnded, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, type Machine, type OpencodeScript } from './harness';
+import { git, processEnded, session, signedIn, tempDir, tempMachine, waitFor, withProject, type Machine, type OpencodeScript } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
 
 const models = [
@@ -14,13 +14,6 @@ function machineWith(acp: OpencodeScript['acp']): { machine: Machine; checkout: 
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, models, acp });
   const origin = machine.gitOrigin('billing-api');
   return { machine, checkout: machine.gitClone(origin, 'billing-api') };
-}
-
-async function withProject(machine: Machine, checkout: string) {
-  const main = await startMain({ machine });
-  await waitFor(main.api, 'environments', ready);
-  const project = await main.api.invoke('projects.link', { path: checkout });
-  return { main, project };
 }
 
 const texts = (items: TranscriptItem[]) => items.map((i) => [i.kind, 'text' in i ? i.text : '']);
