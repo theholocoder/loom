@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { startMain, tempMachine, waitFor, type Machine } from './harness';
-import type { EnvironmentStatus, ForgeAccount } from '../../src/shared/api';
-
-const connected = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.state === 'connected';
+import { connected, startMain, tempMachine, waitFor, type Machine } from './harness';
+import type { ForgeAccount } from '../../src/shared/api';
 
 async function started(machine: Machine) {
   const main = await startMain({ machine });

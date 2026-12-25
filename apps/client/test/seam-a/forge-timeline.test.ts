@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { session, startMain, tempMachine, waitFor } from './harness';
+import { connected, session, startMain, tempMachine, waitFor } from './harness';
 import type { ForgeCliScript } from './machine';
 import type { TimelineEntry } from '../../src/shared/api';
 import { GITHUB, GITLAB, machineOn, mr, pr, withSession } from './merge-requests';
@@ -12,7 +12,7 @@ describe('the timeline of an issue', () => {
     const host = new URL(url).host;
     machine.installForgeCli(kind === 'github' ? 'gh' : 'glab', { signedInHosts: [host], issues: [{ number: 12, url, title: 'Flaky login', body: '', ...script }] });
     const main = await startMain({ machine });
-    await waitFor(main.api, 'environments', (envs) => envs.find((e) => e.id === 'native')?.state === 'connected');
+    await waitFor(main.api, 'environments', connected);
     await main.api.invoke('forge.myIssues');
     return main.api.invoke('forge.issueTimeline', { account: { kind, host, user: 'octocat', environmentId: 'native' }, repository: 'acme/api', number: 12 });
   };

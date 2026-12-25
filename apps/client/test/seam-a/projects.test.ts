@@ -5,10 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { authState } from '../../src/main/projects/forge';
 import { openDatabase } from '../../src/main/storage/database';
 import { migrations } from '../../src/main/storage/migrations';
-import { git, startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
-import { GLAB_MIN_VERSION, type EnvironmentStatus } from '../../src/shared/api';
-
-const connected = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.state === 'connected';
+import { connected, git, startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
+import { GLAB_MIN_VERSION } from '../../src/shared/api';
 
 async function started(machine = tempMachine(), userDataDir?: string) {
   const main = await startMain({ machine, userDataDir });

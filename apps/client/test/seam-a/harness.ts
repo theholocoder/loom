@@ -365,9 +365,13 @@ export function eventually<T>(check: () => T | undefined): Promise<T> {
 
 export const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
-export const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
+export const native = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native');
 
-export const agentReady = (name: string) => (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === name)?.state === 'ready';
+export const connected = (envs: EnvironmentStatus[]) => native(envs)?.state === 'connected';
+
+export const ready = (envs: EnvironmentStatus[]) => native(envs)?.agents?.some((a) => a.state === 'ready') === true;
+
+export const agentReady = (name: string) => (envs: EnvironmentStatus[]) => native(envs)?.agents?.find((a) => a.name === name)?.state === 'ready';
 
 export const claudeReady = agentReady('Claude Code');
 

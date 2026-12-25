@@ -4,10 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../../src/main/storage/database';
 import { migrations } from '../../src/main/storage/migrations';
 import type { EnvironmentStatus } from '../../src/shared/api';
-import { agentReady, claudeReady, signedIn, startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
+import { agentReady, claudeReady, connected, native, signedIn, startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
 
-const native = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native');
-const connected = (envs: EnvironmentStatus[]) => native(envs)?.state === 'connected';
 const checked = (envs: EnvironmentStatus[]) => {
   const agents = native(envs)?.agents;
   return !!agents?.length && agents.every((a) => !a.checking && a.state !== 'unknown' && a.state !== 'installing');
