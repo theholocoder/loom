@@ -3,9 +3,12 @@
 package protocol_test
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/theholocoder/loom/bridge/protocol"
 )
 
 func (p *peer) openTerminal(id int, script string, cols, rows int) float64 {
@@ -116,5 +119,22 @@ func TestKillingATerminalChannelStopsItsShellAndWhatItStarted(t *testing.T) {
 
 	if _, exit := p.output(channel); exit["exitCode"] == float64(0) {
 		t.Errorf("exit = %v, want a killed shell", exit)
+	}
+}
+
+func TestKillingATerminalChannelEndsItsInteractiveShellWithoutWaitingOutTheGrace(t *testing.T) {
+	const grace = 4 * time.Second
+	p := startBridgeOn(t, protocol.Machine{Environ: os.Environ(), StopGrace: grace})
+	result := p.call(1, "channel.open", map[string]any{"command": "/bin/sh", "args": []string{"-i"}, "pty": map[string]any{"cols": 80, "rows": 24}})
+	channel := result["channel"].(float64)
+	p.call(2, "channel.write", map[string]any{"channel": channel, "data": encode("echo \"ready $((6*7))\"\r")})
+	p.until(channel, "ready 42")
+	start := time.Now()
+
+	p.call(3, "channel.kill", map[string]any{"channel": channel})
+
+	p.output(channel)
+	if elapsed := time.Since(start); elapsed >= grace {
+		t.Errorf("the shell ended after %v, want it before the %v grace", elapsed, grace)
 	}
 }
