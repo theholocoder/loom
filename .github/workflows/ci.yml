@@ -6,8 +6,44 @@ on:
   pull_request:
 
 jobs:
+  tested:
+    name: Look for a passing run of the same files
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - name: Find the pull request's run
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          tree() { gh api "repos/$REPO/git/commits/$1" --jq .tree.sha; }
+          head=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq "map(select(.merge_commit_sha == \"$SHA\"))[0].head.sha // empty")
+          if [ -z "$head" ] || [ "$(tree "$head")" != "$(tree "$SHA")" ]; then
+            echo "No pull request tested these files as they are: running CI."
+            exit 0
+          fi
+          for run in $(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&status=success" --jq '.workflow_runs[].id'); do
+            windows=$(gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" --jq '[.jobs[] | select(.name == "Checks (windows-latest)" and .conclusion == "success")] | length')
+            if [ "$windows" -gt 0 ]; then
+              echo "run=$run" >> "$GITHUB_OUTPUT"
+              echo "Run $run passed on the same files: https://github.com/$REPO/actions/runs/$run" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done
+          echo "The pull request has no passing run on Linux and Windows: running CI."
+
   lint:
     name: Lint
+    needs: tested
+    if: ${{ !cancelled() && !needs.tested.outputs.run }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,6 +58,8 @@ jobs:
 
   checks:
     name: Checks (${{ matrix.os }})
+    needs: tested
+    if: ${{ !cancelled() && !needs.tested.outputs.run }}
     strategy:
       fail-fast: false
       matrix:
@@ -64,6 +102,8 @@ jobs:
 
   seams:
     name: ${{ matrix.seam.name }} (${{ matrix.os }})
+    needs: tested
+    if: ${{ !cancelled() && !needs.tested.outputs.run }}
     strategy:
       fail-fast: false
       matrix:
@@ -97,4 +137,6 @@ jobs:
         run: pnpm exec vitest run --project ${{ matrix.seam.project }} --shard=${{ matrix.seam.shard }}
 
   package:
+    needs: tested
+    if: ${{ !cancelled() && !needs.tested.outputs.run }}
     uses: ./.github/workflows/package.yml
