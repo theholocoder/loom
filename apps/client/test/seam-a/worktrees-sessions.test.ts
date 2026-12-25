@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, startMain, tempDir, tempMachine, waitFor } from './harness';
 import { ready, signedIn, machineWithClone, withProject, session, pushedByOthers } from './worktrees';
@@ -110,21 +110,29 @@ describe('a worktree Session', () => {
     machine.commit(checkout, '.gitignore', 'node_modules/\n');
     machine.commit(checkout, '.worktreeinclude', 'node_modules/\n');
     git(checkout, 'push', '--quiet', 'origin', 'HEAD:main');
-    const packages = 800;
+    const packages = 100;
     const filesPerPackage = 100;
-    const fileName = (n: number) => `a-rather-long-module-file-name-to-make-paths-long-${String(n).padStart(3, '0')}.js`;
+    const longFolders = ['a', 'b', 'c'].map((letter) => letter.repeat(200));
+    const folderOf = (root: string, p: number) => join(root, 'node_modules', `package-${p}`, ...longFolders);
+    const fileName = (n: number) => `module-${n}.js`;
+    let pathBytes = 0;
     for (let p = 0; p < packages; p++) {
-      const folder = join(checkout, 'node_modules', `package-${p}`, 'lib');
+      const folder = folderOf(checkout, p);
       mkdirSync(folder, { recursive: true });
-      for (let f = 0; f < filesPerPackage; f++) writeFileSync(join(folder, fileName(f)), `${p}/${f}`);
+      for (let f = 0; f < filesPerPackage; f++) {
+        const file = join(folder, fileName(f));
+        writeFileSync(file, `${p}/${f}`);
+        pathBytes += relative(checkout, file).length;
+      }
     }
+    expect(pathBytes).toBeGreaterThan(6 * 1024 * 1024);
     const { main, project } = await withProject(machine, checkout);
 
     const { workingCopy } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Go' });
 
     expect(readdirSync(join(workingCopy.path, 'node_modules'))).toHaveLength(packages);
-    expect(readdirSync(join(workingCopy.path, 'node_modules', 'package-799', 'lib'))).toHaveLength(filesPerPackage);
-    expect(readFileSync(join(workingCopy.path, 'node_modules', 'package-799', 'lib', fileName(99)), 'utf8')).toBe('799/99');
+    expect(readdirSync(folderOf(workingCopy.path, 99))).toHaveLength(filesPerPackage);
+    expect(readFileSync(join(folderOf(workingCopy.path, 99), fileName(99)), 'utf8')).toBe('99/99');
   }, 120_000);
 
   it("removes the worktree and its new branch when .worktreeinclude's files can't be copied, never overwriting a checked-out file", async () => {
