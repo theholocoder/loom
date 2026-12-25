@@ -186,11 +186,12 @@ describe('a Schedule', () => {
     const { main, machine, project } = await withProject({ userDataDir });
     const marker = join(tempDir('loom-hook-'), 'fetching');
     const slow = join(tempDir('loom-hook-'), 'upload-pack');
-    writeFileSync(slow, `#!/bin/sh\n/usr/bin/touch '${marker}'\n/usr/bin/sleep 5\nexec git upload-pack "$@"\n`, { mode: 0o755 });
+    writeFileSync(slow, `#!/bin/sh\n/usr/bin/touch '${marker}'\nexec /usr/bin/sleep 60\n`, { mode: 0o755 });
     git(project.checkout.path, 'config', 'remote.origin.uploadpack', slow);
     const { id } = await main.api.invoke('schedules.create', summary(project.id, { workingCopy: 'worktree' }));
-    await main.elapse(HOUR);
+    main.clock.advance(HOUR);
     await until(() => existsSync(marker));
+    expect(await main.api.invoke('sessions.list')).toMatchObject([{ status: 'working' }]);
     await main.close();
     git(project.checkout.path, 'config', '--unset', 'remote.origin.uploadpack');
 
@@ -198,6 +199,7 @@ describe('a Schedule', () => {
 
     const sessions = await waitFor(later.api, 'sessions', finishedRuns(id, 1));
     expect(sessions).toHaveLength(1);
+    expect(existsSync(join(sessions[0]!.workingCopy.path, '.git'))).toBe(true);
   });
 
   it.skipIf(process.platform === 'win32')('keeps its run for when its Environment is back, if it stopped answering without Loom knowing yet', async () => {
