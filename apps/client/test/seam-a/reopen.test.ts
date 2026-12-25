@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, processEnded, ready, signedIn, startMain, tempDir, tempMachine, waitFor, type Machine, type OpencodeScript } from './harness';
-import type { Session, TranscriptItem } from '../../src/shared/api';
+import { git, processEnded, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, type Machine, type OpencodeScript } from './harness';
+import type { TranscriptItem } from '../../src/shared/api';
 
 const models = [
   { providerID: 'anthropic', id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', context: 200_000 },
@@ -23,10 +23,6 @@ async function withProject(machine: Machine, checkout: string) {
   return { main, project };
 }
 
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
 const texts = (items: TranscriptItem[]) => items.map((i) => [i.kind, 'text' in i ? i.text : '']);
 
 describe('a new message to an archived Session', () => {

@@ -1,8 +1,8 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, signedIn, waitFor } from './harness';
-import { machineWithClone, withProject, session } from './worktrees';
+import { git, session, signedIn, waitFor } from './harness';
+import { machineWithClone, withProject } from './worktrees';
 
 describe('a worktree Session in an existing worktree', () => {
   it('works in the worktree as it is, on its branch, and archiving removes it like any worktree', async () => {

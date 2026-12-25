@@ -2,8 +2,8 @@
 // one that can't start leaves its Sessions Waiting (error) with Retry. These
 // tests kill only the bridge processes their own main started, by handle.
 import { describe, expect, it } from 'vitest';
-import { ready, realBridgePath, signedIn, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
-import type { EnvironmentStatus, Session } from '../../src/shared/api';
+import { ready, realBridgePath, session, signedIn, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
+import type { EnvironmentStatus } from '../../src/shared/api';
 
 const native = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')!;
 const agentsDetected = (envs: EnvironmentStatus[]) => native(envs).state === 'connected' && native(envs).agents?.every((a) => !a.checking) === true;
@@ -20,11 +20,6 @@ async function withProject(machine: Machine, checkout: string) {
   const project = await main.api.invoke('projects.link', { path: checkout });
   return { main, project };
 }
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
 
 const sessionNow = async (main: MainHarness, id: number) => (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;
 const envNow = async (main: MainHarness) => native(await main.api.invoke('environments.list'));

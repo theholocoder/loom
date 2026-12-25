@@ -1,8 +1,7 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, processEnded, ready, signedIn, startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
-import type { Session } from '../../src/shared/api';
+import { git, processEnded, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
 
 function machineWithClone(): { machine: Machine; origin: string; checkout: string } {
   const machine = tempMachine();
@@ -23,11 +22,6 @@ async function withProject(machine: Machine, checkout: string, userDataDir?: str
   const project = await main.api.invoke('projects.link', { path: checkout });
   return { main, project };
 }
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
 
 describe('removing a Project', () => {
   it('forgets it, leaves its checkout on disk, and keeps its Sessions as archived history', async () => {

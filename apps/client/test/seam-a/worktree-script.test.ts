@@ -1,9 +1,9 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { processEnded, ready, signedIn, startMain, tempMachine, until, waitFor, type MainHarness, type Machine } from './harness';
+import { processEnded, ready, session, signedIn, startMain, tempMachine, until, waitFor, type MainHarness, type Machine } from './harness';
 import { loomTool, parentMachine, startSession, toolOutputs, turnDone, withNestedSessions } from './nested-sessions';
-import type { Session, SessionSetup } from '../../src/shared/api';
+import type { SessionSetup } from '../../src/shared/api';
 import { WORKTREE_SCRIPT_MAX } from '../../src/shared/worktree-script';
 
 function machineWithClone(): { machine: Machine; checkout: string } {
@@ -21,11 +21,6 @@ async function withScript(script: string | undefined) {
   const project = script === undefined ? linked : await main.api.invoke('projects.edit', { id: linked.id, worktreeScript: script });
   return { machine, checkout, main, project };
 }
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
 
 function recordSetups(main: MainHarness, id: () => number | undefined): () => Array<SessionSetup | undefined> {
   const seen: Array<SessionSetup | undefined> = [];

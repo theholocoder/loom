@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, ready, signedIn, startMain, tempDir, tempMachine, waitFor, type MainHarness, type Machine } from './harness';
-import type { Session, SessionSetup } from '../../src/shared/api';
+import { git, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, type MainHarness, type Machine } from './harness';
+import type { SessionSetup } from '../../src/shared/api';
 
 function machineWithClone(): { machine: Machine; origin: string; checkout: string } {
   const machine = tempMachine();
@@ -17,11 +17,6 @@ async function withProject(machine: Machine, checkout: string, userDataDir?: str
   const project = await main.api.invoke('projects.link', { path: checkout });
   return { main, project };
 }
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
 
 function recordSetups(main: MainHarness): () => Array<SessionSetup | undefined> {
   const seen: Array<SessionSetup | undefined> = [];

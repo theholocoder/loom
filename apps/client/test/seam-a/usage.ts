@@ -1,5 +1,4 @@
-import { ready, signedIn, startMain, tempMachine, WAIT_MS, waitFor, waitWithin, type AcpTurn, type MainHarness, type Machine } from './harness';
-import type { Session } from '../../src/shared/api';
+import { ready, session, signedIn, startMain, tempMachine, WAIT_MS, waitFor, waitWithin, type AcpTurn, type MainHarness, type Machine } from './harness';
 
 export const models = [
   { providerID: 'anthropic', id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', context: 200_000 },
@@ -25,11 +24,6 @@ export async function start(machine: Machine, checkout: string, options: { now?:
   const project = await main.api.invoke('projects.link', { path: checkout });
   return { main, project };
 }
-
-export const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
 
 export const waiting = (main: MainHarness, id: number) => waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
 

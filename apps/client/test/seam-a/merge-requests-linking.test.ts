@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { waitFor, type AcpTurn, type Machine } from './harness';
+import { session, waitFor, type AcpTurn, type Machine } from './harness';
 import { DEFAULT_INSTRUCTIONS } from './nested-sessions';
-import { GITHUB, GITLAB, pr, mr, type MergeRequests, machineOn, withSession, session, cards } from './merge-requests';
+import { GITHUB, GITLAB, pr, mr, type MergeRequests, machineOn, withSession, cards } from './merge-requests';
 
 describe('Merge request linking after each turn', () => {
   it("links the open pull request of the Session's branch once the turn settles, with a timeline card", async () => {

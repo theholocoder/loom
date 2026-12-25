@@ -2,13 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, ready, signedIn, startMain, tempDir, tempMachine, waitFor } from './harness';
-import type { DiffFile, DiffSummary, Session } from '../../src/shared/api';
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
+import { git, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor } from './harness';
+import type { DiffFile, DiffSummary } from '../../src/shared/api';
 
 async function started(workingCopy: 'worktree' | 'checkout' = 'worktree', turns = 1, defaultBranch = 'main', maxUntrackedCounted?: number, userDataDir?: string) {
   const machine = tempMachine();

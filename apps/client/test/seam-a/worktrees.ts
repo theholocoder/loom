@@ -1,5 +1,4 @@
 import { git, ready, signedIn, startMain, tempMachine, waitFor, type Machine } from './harness';
-import type { Session } from '../../src/shared/api';
 
 export function machineWithClone(defaultBranch = 'main'): { machine: Machine; origin: string; checkout: string } {
   const machine = tempMachine();
@@ -14,11 +13,6 @@ export async function withProject(machine: Machine, checkout: string, userDataDi
   const project = await main.api.invoke('projects.link', { path: checkout });
   return { main, project };
 }
-
-export const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
 
 export function pushedByOthers(machine: Machine, origin: string, branch = 'main'): string {
   const other = machine.gitClone(origin, `other-${Math.random().toString(36).slice(2)}`);

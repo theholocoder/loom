@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ready, signedIn, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type Machine, type StandInModel } from './harness';
+import { ready, session, signedIn, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type Machine, type StandInModel } from './harness';
 import type { Session, TranscriptItem } from '../../src/shared/api';
 
 const models: StandInModel[] = [
@@ -75,11 +75,6 @@ const asked = (machine: Machine) =>
     .acpMessages()
     .filter((m) => m.message.method !== undefined)
     .map(({ message: { method, params } }) => (method === 'session/set_config_option' ? `${params!.configId}=${String(params!.value)}` : method));
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
 
 const finished = (s: Session) => s.status === 'waiting' && s.waitingReason === 'finished';
 

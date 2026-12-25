@@ -1,12 +1,10 @@
 import { ready, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpMessage, type AcpTurn, type ClaudeAcpMessage, type MainHarness, type Machine } from './harness';
-import type { Session, TranscriptItem } from '../../src/shared/api';
+import type { TranscriptItem } from '../../src/shared/api';
 import { BROWSER_INSTRUCTIONS, SESSION_INSTRUCTIONS } from '../../src/main/sessions/session-instructions';
 
 export const DEFAULT_INSTRUCTIONS = `${SESSION_INSTRUCTIONS}\n\n${BROWSER_INSTRUCTIONS}`;
 
 export const mcpEnv = (m: AcpMessage | ClaudeAcpMessage) => (m.message.params!.mcpServers as Array<{ env: Array<{ name: string; value: string }> }>)[0]!.env;
-
-export const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => sessions.some((s) => s.id === id && check(s));
 
 export async function started(machine: Machine, userDataDir: string) {
   const main = await startMain({ machine, userDataDir });

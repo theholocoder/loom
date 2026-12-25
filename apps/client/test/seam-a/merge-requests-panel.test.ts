@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { git, waitFor } from './harness';
+import { git, session, waitFor } from './harness';
 import type { ApprovalNeed, TranscriptItem } from '../../src/shared/api';
-import { GITHUB, GITLAB, pr, mr, machineOn, withSession, session, type MergeRequests } from './merge-requests';
+import { GITHUB, GITLAB, pr, mr, machineOn, withSession, type MergeRequests } from './merge-requests';
 
 describe("the Merge request Panel's read of it", () => {
   it('reads its state, branches, description, reviewers, commits, changes, checks and everyone\'s reviews from GitHub', async () => {

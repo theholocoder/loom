@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { eventually, git, ready, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type ForgeCliScript, type Machine } from './harness';
-import type { Issue, Session } from '../../src/shared/api';
+import { eventually, git, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type ForgeCliScript, type Machine } from './harness';
+import type { Issue } from '../../src/shared/api';
 
 const loginBug: Issue = {
   number: 31,
@@ -24,11 +24,6 @@ function machineOn(cli: 'gh' | 'glab', origin: string, turns: AcpTurn[] = [{ chu
   machine.installForgeCli(cli, { signedInHosts: [cli === 'gh' ? 'github.com' : 'gitlab.example.org'], issues });
   return { machine, checkout: machine.gitRepo('loom', { origin }) };
 }
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
 
 describe('the issue picker', () => {
   it("lists any open issue on a GitHub Project's repository, and searches them", async () => {

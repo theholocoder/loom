@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { startMain, tempMachine, waitFor } from './harness';
+import { session, startMain, tempMachine, waitFor } from './harness';
 import type { ForgeCliScript } from './machine';
 import type { TimelineEntry } from '../../src/shared/api';
-import { GITHUB, GITLAB, machineOn, mr, pr, session, withSession } from './merge-requests';
+import { GITHUB, GITLAB, machineOn, mr, pr, withSession } from './merge-requests';
 
 const at = (minute: number) => `2026-11-01T10:${String(minute).padStart(2, '0')}:00Z`;
 const ms = (minute: number) => Date.parse(at(minute));

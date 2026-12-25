@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { waitFor } from './harness';
-import { GITHUB, GITLAB, pr, mr, machineOn, withSession, session } from './merge-requests';
+import { session, waitFor } from './harness';
+import { GITHUB, GITLAB, pr, mr, machineOn, withSession } from './merge-requests';
 
 describe("the Merge request Panel's Diff tab", () => {
   it('reads each file of the pull request from GitHub with its patch, under the headers git would give it', async () => {

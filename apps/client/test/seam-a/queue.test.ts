@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ready, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import { ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
 import type { AgentAdapter, AgentEvent, AgentSession, OpenOptions, Steered } from '../../src/main/agents/adapter';
 import type { Session, TranscriptItem } from '../../src/shared/api';
 
@@ -16,11 +16,6 @@ async function withSession(machine: Machine, checkout: string, { prompt = 'First
   const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt });
   return { main, id };
 }
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
 
 const queued = (s: Session) => (s.queue ?? []).map((m) => m.text);
 

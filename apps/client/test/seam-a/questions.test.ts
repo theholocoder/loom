@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ready, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
-import type { QuestionField, Session, TranscriptItem } from '../../src/shared/api';
+import { ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import type { QuestionField, TranscriptItem } from '../../src/shared/api';
 
 function machineWith(turns: AcpTurn[]): { machine: Machine; checkout: string } {
   const machine = tempMachine();
@@ -14,7 +14,6 @@ async function started(machine: Machine, userDataDir?: string) {
   return main;
 }
 
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => sessions.some((s) => s.id === id && check(s));
 const asking = (id: number) => session(id, (s) => s.status === 'waiting' && s.waitingReason === 'question');
 const finished = (id: number) => session(id, (s) => s.status === 'waiting' && s.waitingReason === 'finished');
 const questionCard = (items: TranscriptItem[]) => items.find((i): i is Extract<TranscriptItem, { kind: 'question' }> => i.kind === 'question');

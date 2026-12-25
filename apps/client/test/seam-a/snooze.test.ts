@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ready, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn } from './harness';
-import type { Session } from '../../src/shared/api';
+import { ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn } from './harness';
 
 const HOUR = 3_600_000;
 
@@ -16,11 +15,6 @@ async function waitingSession(turns: AcpTurn[] = [{ chunks: ['Done.'] }], userDa
   await main.api.invoke('sessions.setUnread', { id, unread: false });
   return { main, machine, id };
 }
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
 
 describe('a snoozed Session', () => {
   it('is snoozed until the time given, then comes back unread', async () => {

@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ready, signedIn, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type Machine, type PermissionToolCall } from './harness';
+import { ready, session, signedIn, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type Machine, type PermissionToolCall } from './harness';
 import type { Session, TranscriptItem } from '../../src/shared/api';
 
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => sessions.some((s) => s.id === id && check(s));
 const waitingOn = (id: number, reason: Session['waitingReason']) => session(id, (s) => s.status === 'waiting' && s.waitingReason === reason);
 type Approval = Extract<TranscriptItem, { kind: 'approval' }>;
 const approvals = (items: TranscriptItem[]) => items.filter((i): i is Approval => i.kind === 'approval');

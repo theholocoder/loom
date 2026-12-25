@@ -1,9 +1,9 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, signedIn, tempMachine, waitFor } from './harness';
+import { git, session, signedIn, tempMachine, waitFor } from './harness';
 import type { SessionAskItem, TranscriptItem } from '../../src/shared/api';
-import { mcpEnv, session, loomTool, startSession, toolOutputs, turnDone, parentMachine, withNestedSessions } from './nested-sessions';
+import { mcpEnv, loomTool, startSession, toolOutputs, turnDone, parentMachine, withNestedSessions } from './nested-sessions';
 
 describe("Nested sessions' desktop Notifications", () => {
   it("are never shown for a Nested session, not even for an Approval request: only for the Session the user started", async () => {

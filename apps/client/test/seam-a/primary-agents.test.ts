@@ -1,13 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
-import { processEnded, ready, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type ClaudeScript, type Machine, type OpencodeScript } from './harness';
+import { processEnded, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type ClaudeScript, type Machine, type OpencodeScript } from './harness';
 import type { Session, TranscriptItem } from '../../src/shared/api';
 
 const windows = process.platform === 'win32';
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
 const finished = (s: Session) => s.status === 'waiting' && s.waitingReason === 'finished';
 
 async function started(machine: Machine, checkout: string) {

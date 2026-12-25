@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { git, ready, signedIn, startMain, tempDir, tempMachine, waitFor } from './harness';
-import { models, DAY_MS, machineWith, start, session, waiting } from './usage';
+import { git, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor } from './harness';
+import { models, DAY_MS, machineWith, start, waiting } from './usage';
 
 const BEFORE_MIDNIGHT = new Date(2026, 10, 4, 23, 59).getTime();
 

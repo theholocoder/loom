@@ -1,8 +1,8 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, until, waitFor, type MainHarness, type Machine } from './harness';
-import { session, startSession, turnDone, parentMachine, withNestedSessions } from './nested-sessions';
+import { git, session, until, waitFor, type MainHarness, type Machine } from './harness';
+import { startSession, turnDone, parentMachine, withNestedSessions } from './nested-sessions';
 
 describe('archiving or deleting a Session with Nested sessions', () => {
   const twoSessions = () =>
