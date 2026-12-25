@@ -7,10 +7,7 @@ import { Dates } from '../../src/shared/dates';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { settingsPage } from './settings-page';
 import { FakeMain } from './fake-main';
-import { loom } from './fixtures';
-
-const NOW = new Date(2026, 10, 11, 10, 42).getTime();
-const HOUR = 3_600_000;
+import { loom, sessionAnHourOld, NOW, HOUR } from './fixtures';
 
 beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: NOW }));
 afterEach(() => {
@@ -18,28 +15,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-let nextId = 1;
-function session(change: Partial<Session> = {}): Session {
-  const id = nextId++;
-  return {
-    id,
-    projectId: loom.id,
-    title: `Session ${id}`,
-    workingCopy: { kind: 'checkout', path: '/home/dev/loom' },
-    agent: 'OpenCode',
-    status: 'waiting',
-    waitingReason: 'finished',
-    unread: false,
-    createdAt: NOW - HOUR,
-    updatedAt: NOW - 60_000,
-    ...change,
-  };
-}
-
 const snoozed = () => [
-  session({ title: 'Tomorrow', snoozedUntil: new Date(2026, 10, 12, 9, 0).getTime() }),
-  session({ title: 'Friday', snoozedUntil: new Date(2026, 10, 13, 9, 0).getTime() }),
-  session({ title: 'Later', snoozedUntil: new Date(2026, 10, 30, 9, 0).getTime() }),
+  sessionAnHourOld({ title: 'Tomorrow', snoozedUntil: new Date(2026, 10, 12, 9, 0).getTime() }),
+  sessionAnHourOld({ title: 'Friday', snoozedUntil: new Date(2026, 10, 13, 9, 0).getTime() }),
+  sessionAnHourOld({ title: 'Later', snoozedUntil: new Date(2026, 10, 30, 9, 0).getTime() }),
 ];
 
 function renderApp({ systemLocale, settings = {}, sessions = [] }: { systemLocale: string; settings?: Partial<Settings>; sessions?: Session[] }) {
@@ -83,7 +62,7 @@ describe('dates and times', () => {
   it('write how long ago in English, then the day in the regional format', async () => {
     renderApp({
       systemLocale: 'de-DE',
-      sessions: [session({ title: 'Recent', updatedAt: NOW - 3 * HOUR }), session({ title: 'Old', updatedAt: new Date(2026, 9, 26, 15, 0).getTime() }), session({ title: 'Last year', updatedAt: new Date(2025, 9, 26, 15, 0).getTime() })],
+      sessions: [sessionAnHourOld({ title: 'Recent', updatedAt: NOW - 3 * HOUR }), sessionAnHourOld({ title: 'Old', updatedAt: new Date(2026, 9, 26, 15, 0).getTime() }), sessionAnHourOld({ title: 'Last year', updatedAt: new Date(2025, 9, 26, 15, 0).getTime() })],
     });
 
     const time = (title: string) => within(within(inbox()).getByRole('listitem', { name: title })).getByRole('time');
@@ -94,7 +73,7 @@ describe('dates and times', () => {
   });
 
   it("say, under the custom snooze's date and time, when it comes back, as Loom writes it", async () => {
-    renderApp({ systemLocale: 'fr-FR', sessions: [session({ title: 'Later' })] });
+    renderApp({ systemLocale: 'fr-FR', sessions: [sessionAnHourOld({ title: 'Later' })] });
     await waitFor(() => expect(within(within(inbox()).getByRole('listitem', { name: 'Later' })).getByRole('time').textContent).toBe('1m'));
     fireEvent.click(within(within(inbox()).getByRole('listitem', { name: 'Later' })).getByRole('button', { name: 'Snooze' }));
     fireEvent.click(within(screen.getByRole('menu', { name: 'Snooze' })).getByRole('menuitem', { name: 'Custom…' }));
@@ -114,7 +93,7 @@ describe("a conversation's messages", () => {
   const at = (day: number, hour: number, minute: number) => new Date(2026, 10, day, hour, minute).getTime();
 
   it('show when each was said, as Loom writes the time, and the day wherever it changes', async () => {
-    const talk = session({ title: 'Talk' });
+    const talk = sessionAnHourOld({ title: 'Talk' });
     const main = renderApp({ systemLocale: 'fr-FR', sessions: [talk] });
     await waitFor(() => within(inbox()).getByRole('button', { name: 'Talk' }));
     fireEvent.click(within(inbox()).getByRole('button', { name: 'Talk' }));

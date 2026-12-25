@@ -5,21 +5,14 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { FakeMain } from './fake-main';
-import { billingApi } from './fixtures';
+import { billingApi, finishedSession } from './fixtures';
 
 afterEach(cleanup);
 
 const session = (id: number, title: string, more: Partial<Session> = {}): Session => ({
+  ...finishedSession,
   id,
-  projectId: 1,
   title,
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
   ...more,
 });
 

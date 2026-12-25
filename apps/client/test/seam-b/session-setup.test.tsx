@@ -6,20 +6,18 @@ import type { Session, SessionSetup } from '../../src/shared/api';
 import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 import { promptText, typeIn } from './prompt';
-import { billingApi } from './fixtures';
+import { billingApi, workingSession } from './fixtures';
 
 afterEach(cleanup);
 
 const branches = { defaultBase: { name: 'main', remote: true }, bases: [{ name: 'main', remote: true }], existing: [], worktrees: [] };
 
 const settingUp: Session = {
+  ...workingSession,
   id: 9,
-  projectId: 1,
   title: 'Add a loading state',
   workingCopy: { kind: 'worktree', path: '' },
   branch: 'feature/loading',
-  agent: 'OpenCode',
-  status: 'working',
   setup: {
     steps: [
       { kind: 'fetch', state: 'running' },
@@ -27,9 +25,6 @@ const settingUp: Session = {
       { kind: 'agent', state: 'waiting' },
     ],
   },
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
 };
 
 const failedSetup: SessionSetup = {

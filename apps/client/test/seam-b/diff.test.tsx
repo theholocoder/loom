@@ -9,7 +9,7 @@ import { type DiffFile, type DiffScope, type DiffSummary, type Session } from '.
 import { DEFAULT_SETTINGS, type SettingsChange } from '../../src/shared/settings';
 import { FakeMain, HIDDEN_PANELS } from './fake-main';
 import { typeIn } from './prompt';
-import { billingApi } from './fixtures';
+import { billingApi, worktreeSession } from './fixtures';
 
 type DiffProps = {
   patch: string;
@@ -38,20 +38,7 @@ vi.mock('@pierre/diffs/react', () => ({
 
 afterEach(cleanup);
 
-const session: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Fix login',
-  workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/fix-login' },
-  branch: 'loom/fix-login',
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-  diffStat: { files: 4, added: 1210, removed: 3 },
-};
+const session: Session = { ...worktreeSession, diffStat: { files: 4, added: 1210, removed: 3 } };
 
 const files: DiffFile[] = [
   { path: 'src/auth/login.ts', status: 'committed', added: 5, removed: 2, binary: false },

@@ -6,35 +6,22 @@ import { DEFAULT_SESSION_PANELS, type LayoutSettings, type PanelAreaState, type 
 import { openFromSidebar } from './sidebar';
 import { FakeMain, HIDDEN_PANELS, SHOWN_PANELS } from './fake-main';
 import { renderApp } from './render-app';
-import { billingApi } from './fixtures';
+import { billingApi, worktreeSession } from './fixtures';
 
 afterEach(cleanup);
 
-const session: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Fix login',
-  workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/fix-login' },
-  branch: 'loom/fix-login',
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
-const other: Session = { ...session, id: 8, title: 'Fix billing', workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/fix-billing' } };
+const other: Session = { ...worktreeSession, id: 8, title: 'Fix billing', workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/fix-billing' } };
 
-function fakeMain({ side, layout, sessions = [session] }: { side?: Partial<PanelAreaState>; layout?: Partial<LayoutSettings>; sessions?: Session[] } = {}) {
+function fakeMain({ side, layout, sessions = [worktreeSession] }: { side?: Partial<PanelAreaState>; layout?: Partial<LayoutSettings>; sessions?: Session[] } = {}) {
   const main = new FakeMain({ projects: [billingApi], sessions, settings: { ...DEFAULT_SETTINGS, layout: { ...DEFAULT_SETTINGS.layout, ...layout } } });
-  if (side) main.publish('panels', { ...SHOWN_PANELS, side: { ...SHOWN_PANELS.side, ...side } }, { sessionId: session.id });
+  if (side) main.publish('panels', { ...SHOWN_PANELS, side: { ...SHOWN_PANELS.side, ...side } }, { sessionId: worktreeSession.id });
   return main;
 }
 
-const openSession = (title = session.title) => openFromSidebar(title);
+const openSession = (title = worktreeSession.title) => openFromSidebar(title);
 const header = () => screen.getByRole('region', { name: 'Session header' });
 const sideArea = () => screen.queryByRole('complementary', { name: 'Side area' });
-const kept = (main: FakeMain, id = session.id) =>
+const kept = (main: FakeMain, id = worktreeSession.id) =>
   main.invoked.filter((c) => c.command === 'sessions.setPanels' && (c.params as { id: number }).id === id).map((c) => (c.params as { panels: SessionPanels }).panels.side);
 const sizes = (main: FakeMain) => main.invoked.filter((c) => c.command === 'settings.setPanelSize').map((c) => c.params);
 const tab = (name: string) => within(sideArea()!).getByRole('tab', { name });
@@ -45,8 +32,8 @@ const press = (key: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(d
 
 describe('the Side area', () => {
   it('stays hidden on a new Session until the user asks for it, Changes then shown', () => {
-    const main = new FakeMain({ projects: [billingApi], sessions: [session] });
-    main.publish('panels', DEFAULT_SESSION_PANELS, { sessionId: session.id });
+    const main = new FakeMain({ projects: [billingApi], sessions: [worktreeSession] });
+    main.publish('panels', DEFAULT_SESSION_PANELS, { sessionId: worktreeSession.id });
     renderApp(main);
     openSession();
     expect(sideArea()).toBeNull();
@@ -60,7 +47,7 @@ describe('the Side area', () => {
   });
 
   it('shows Changes, its tab labelled, with the count of files changed as its badge', () => {
-    renderApp(fakeMain({ sessions: [{ ...session, diffStat: { files: 4, added: 12, removed: 3 } }] }));
+    renderApp(fakeMain({ sessions: [{ ...worktreeSession, diffStat: { files: 4, added: 12, removed: 3 } }] }));
     openSession();
     expect(tabNames()).toEqual(['Changes']);
     expect(viewName()).toBe('Changes');
@@ -69,7 +56,7 @@ describe('the Side area', () => {
   });
 
   it("is shown and hidden by one plain icon at the end of the Session header, kept as the Session's own", () => {
-    const main = renderApp(fakeMain({ sessions: [session, other] }));
+    const main = renderApp(fakeMain({ sessions: [worktreeSession, other] }));
     openSession();
     const toggle = within(header()).getByRole('button', { name: 'Hide the Side area' });
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
@@ -91,7 +78,7 @@ describe('the Side area', () => {
 
   it('goes back to what main holds when it refuses a change', async () => {
     const main = new FakeMain(
-      { projects: [billingApi], sessions: [session] },
+      { projects: [billingApi], sessions: [worktreeSession] },
       {
         'sessions.setPanels': () => {
           throw new Error('database is locked');

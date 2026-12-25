@@ -6,7 +6,7 @@ import type { Project, Session, TranscriptItem } from '../../src/shared/api';
 import { Dates, ownLocale } from '../../src/shared/dates';
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
-import { billingApi } from './fixtures';
+import { billingApi, finishedSession } from './fixtures';
 
 const NOW = new Date(2026, 11, 4, 14, 10).getTime();
 const RESET = new Date(2026, 11, 4, 16, 25).getTime();
@@ -22,15 +22,11 @@ afterEach(() => {
 const project: Project = { ...billingApi, defaultAgent: 'Claude Code' };
 
 const refused: Session = {
-  id: 7,
-  projectId: 1,
+  ...finishedSession,
   title: 'Fix the total',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
   agent: 'Claude Code',
-  status: 'waiting',
   waitingReason: 'error',
   error: LIMIT_ERROR,
-  unread: false,
   createdAt: NOW - 60_000,
   updatedAt: NOW,
 };

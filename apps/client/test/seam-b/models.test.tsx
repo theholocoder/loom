@@ -6,7 +6,7 @@ import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { typeIn } from './prompt';
 import { renderApp } from './render-app';
-import { billingApi } from './fixtures';
+import { billingApi, finishedSession } from './fixtures';
 
 afterEach(cleanup);
 
@@ -27,19 +27,7 @@ const agentConfig: AgentConfig = {
   efforts: ['low', 'high', 'max', 'default'],
 };
 
-const finished: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Say hello',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  agentConfig,
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
+const finished: Session = { ...finishedSession, title: 'Say hello', agentConfig };
 
 function open(session: Session) {
   if (session.status === 'working') fireEvent.click(screen.getByRole('button', { name: 'Working' }));

@@ -5,7 +5,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { Session, TranscriptItem } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
-import { billingApi } from './fixtures';
+import { billingApi, finishedSession } from './fixtures';
 
 let userActive = true;
 beforeEach(() => {
@@ -14,18 +14,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const session: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Chart the sales',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
+const session: Session = { ...finishedSession, title: 'Chart the sales' };
 const page: TranscriptItem = { kind: 'html', id: 2, title: 'Sales', key: 'c0ffee', source: 'a', page: 'b' };
 const turn: TranscriptItem[] = [
   { kind: 'user', id: 0, text: 'Chart it', at: 1 },

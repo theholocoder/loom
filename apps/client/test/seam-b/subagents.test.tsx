@@ -6,7 +6,7 @@ import type { Session, Subagent, TranscriptItem } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { fakeScrolling } from './scrolling';
-import { billingApi } from './fixtures';
+import { billingApi, workingSession } from './fixtures';
 
 afterEach(() => {
   cleanup();
@@ -14,15 +14,8 @@ afterEach(() => {
 });
 
 const base: Session = {
-  id: 7,
-  projectId: 1,
+  ...workingSession,
   title: 'Fix the login bug',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'OpenCode',
-  status: 'working',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
   model: 'opencode/pulse-free',
   canStopSubagents: true,
 };

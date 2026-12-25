@@ -6,22 +6,11 @@ import type { LoomApi, QuestionField, Session, TranscriptItem } from '../../src/
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { promptText, typeIn } from './prompt';
-import { billingApi } from './fixtures';
+import { billingApi, finishedSession } from './fixtures';
 
 afterEach(cleanup);
 
-const asking: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Add a button',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'question',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
+const asking: Session = { ...finishedSession, title: 'Add a button', waitingReason: 'question' };
 
 const fields: QuestionField[] = [
   { type: 'select', key: 'q0', title: 'Color', description: 'Which color should the button be?', required: false, options: [{ value: 'red', label: 'Red' }, { value: 'blue', label: 'Blue', description: 'Like the sky' }] },

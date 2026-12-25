@@ -5,6 +5,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import type { Project, Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
+import { finishedSession } from './fixtures';
 
 beforeEach(() => {
   window.innerWidth = 800;
@@ -26,15 +27,10 @@ const project = (id: number, name: string): Project => ({
 });
 
 const session = (id: number, title: string, change: Partial<Session> = {}): Session => ({
+  ...finishedSession,
   id,
-  projectId: 1,
   title,
   workingCopy: { kind: 'worktree', path: `/home/dev/loom/worktrees/loom/${id}` },
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
   updatedAt: 1_000 - id,
   ...change,
 });

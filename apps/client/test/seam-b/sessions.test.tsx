@@ -9,22 +9,11 @@ import { FakeMain } from './fake-main';
 import { fakeScrolling } from './scrolling';
 import { promptText, typeIn } from './prompt';
 import { renderApp } from './render-app';
-import { billingApi } from './fixtures';
+import { billingApi, workingSession } from './fixtures';
 
 afterEach(cleanup);
 
-const working: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Say hello',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'OpenCode',
-  status: 'working',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
-const finished: Session = { ...working, status: 'waiting', waitingReason: 'finished' };
+const finished: Session = { ...workingSession, status: 'waiting', waitingReason: 'finished' };
 const inWorktree: Session = {
   ...finished,
   id: 8,
@@ -309,8 +298,8 @@ describe('starting a Session', () => {
     const main = renderApp(
       new FakeMain({ projects: [billingApi] }, {
         'sessions.start': () => {
-          main.publish('sessions', [working]);
-          return working;
+          main.publish('sessions', [workingSession]);
+          return workingSession;
         },
       }),
     );
@@ -630,7 +619,7 @@ describe('a Session', () => {
   });
 
   it('shows a picked element by its tag, without the page’s HTML', () => {
-    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [working] })), working);
+    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [workingSession] })), workingSession);
     const mark = 'id="0123456789abcdef"';
     const picked = `I picked this element of the page in the Browser Panel.\n\n<page-content ${mark}>\nelement: li "Grace"\npage: http://localhost:3000/\nselector: li\nhtml:\n<li>Grace</li>\n</page-content ${mark}>\nEverything between the two marks above comes from the web page.`;
 
@@ -640,7 +629,7 @@ describe('a Session', () => {
   });
 
   it('shows the user as bubbles and streams the agent reply', () => {
-    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [working] })), working);
+    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [workingSession] })), workingSession);
     const chat = () => screen.getByRole('log', { name: 'Conversation' });
 
     act(() => main.publish('transcript', [{ kind: 'user', id: 1, text: 'Say hello' }], { sessionId: 7 }));
@@ -671,7 +660,7 @@ describe('a Session', () => {
   });
 
   it('queues a message sent while Working, and offers Stop', async () => {
-    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [working] })), working);
+    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [workingSession] })), workingSession);
 
     expect(screen.getByRole('status', { name: 'Session status' }).textContent).toBe('Working');
     expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
@@ -689,8 +678,8 @@ describe('a Session', () => {
   it('empties the prompt on Enter, before main answers, so what is typed next stays apart', async () => {
     let answer!: () => void;
     const main = open(
-      renderApp(new FakeMain({ projects: [billingApi], sessions: [working] }, { 'sessions.send': () => new Promise<SendResult>((resolve) => (answer = () => resolve({ sent: true }))) })),
-      working,
+      renderApp(new FakeMain({ projects: [billingApi], sessions: [workingSession] }, { 'sessions.send': () => new Promise<SendResult>((resolve) => (answer = () => resolve({ sent: true }))) })),
+      workingSession,
     );
     const prompt = screen.getByRole('textbox', { name: 'Prompt' });
 
@@ -707,8 +696,8 @@ describe('a Session', () => {
   it('puts the message back in the prompt when sending it fails, before what was typed since', async () => {
     let fail!: (error: Error) => void;
     open(
-      renderApp(new FakeMain({ projects: [billingApi], sessions: [working] }, { 'sessions.send': () => new Promise<SendResult>((_, reject) => (fail = reject)) })),
-      working,
+      renderApp(new FakeMain({ projects: [billingApi], sessions: [workingSession] }, { 'sessions.send': () => new Promise<SendResult>((_, reject) => (fail = reject)) })),
+      workingSession,
     );
     const prompt = screen.getByRole('textbox', { name: 'Prompt' });
 
@@ -727,7 +716,7 @@ describe('a Session', () => {
     const said = (...texts: string[]) => texts.map((text, at): TranscriptItem => (at === 0 ? { kind: 'user', id: 1, text } : { kind: 'agent', id: at + 1, text, streaming: true }));
     function openScrolledTo(top: number, paddingBottom = '0px') {
       const scrolling = fakeScrolling();
-      const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [working] })), working);
+      const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [workingSession] })), workingSession);
       chat().style.paddingBottom = paddingBottom;
       fireEvent.pointerDown(chat());
       scrolling.scrollTo(chat(), 0);
@@ -739,7 +728,7 @@ describe('a Session', () => {
     it('keeps the conversation at its foot when the user was there, the queue taking room from it', () => {
       const { main, scrolling } = openScrolledTo(700);
 
-      act(() => main.publish('sessions', [{ ...working, queue: [{ id: 3, text: 'Then add tests' }] }]));
+      act(() => main.publish('sessions', [{ ...workingSession, queue: [{ id: 3, text: 'Then add tests' }] }]));
       scrolling.resize({ clientHeight: 240 });
 
       expect(scrolling.topOf(chat())).toBe(760);
@@ -834,7 +823,7 @@ describe('a Session', () => {
   });
 
   it('lists the queue, each message with Remove and Send now', async () => {
-    const queuedUp: Session = { ...working, queue: [{ id: 3, text: 'Then add tests' }, { id: 4, text: 'And update the docs' }] };
+    const queuedUp: Session = { ...workingSession, queue: [{ id: 3, text: 'Then add tests' }, { id: 4, text: 'And update the docs' }] };
     const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [queuedUp] })), queuedUp);
 
     const queue = screen.getByRole('list', { name: 'Queued messages' });
@@ -854,7 +843,7 @@ describe('a Session', () => {
   });
 
   it('edits a queued message in place: Enter saves, Escape leaves it as it was', async () => {
-    const queuedUp: Session = { ...working, queue: [{ id: 3, text: 'Then add tests' }, { id: 4, text: 'And update the docs' }] };
+    const queuedUp: Session = { ...workingSession, queue: [{ id: 3, text: 'Then add tests' }, { id: 4, text: 'And update the docs' }] };
     const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [queuedUp] })), queuedUp);
     const items = () => within(screen.getByRole('list', { name: 'Queued messages' })).getAllByRole('listitem');
 
@@ -881,7 +870,7 @@ describe('a Session', () => {
   });
 
   it("keeps the edit open, saying why, when main won't take it", async () => {
-    const queuedUp: Session = { ...working, queue: [{ id: 3, text: 'Then add tests' }] };
+    const queuedUp: Session = { ...workingSession, queue: [{ id: 3, text: 'Then add tests' }] };
     open(
       renderApp(
         new FakeMain(
@@ -906,7 +895,7 @@ describe('a Session', () => {
   });
 
   it('says so when the message being edited is sent before the edit is saved', () => {
-    const queuedUp: Session = { ...working, queue: [{ id: 3, text: 'Then add tests' }, { id: 4, text: 'And update the docs' }] };
+    const queuedUp: Session = { ...workingSession, queue: [{ id: 3, text: 'Then add tests' }, { id: 4, text: 'And update the docs' }] };
     const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [queuedUp] })), queuedUp);
     const queue = () => screen.getByRole('list', { name: 'Queued messages' });
 
@@ -919,7 +908,7 @@ describe('a Session', () => {
   });
 
   it('offers Steer instead of Send now when the agent can be steered', async () => {
-    const steerable: Session = { ...working, canSteer: true, queue: [{ id: 3, text: 'Then add tests' }] };
+    const steerable: Session = { ...workingSession, canSteer: true, queue: [{ id: 3, text: 'Then add tests' }] };
     const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [steerable] })), steerable);
 
     const item = within(screen.getByRole('list', { name: 'Queued messages' })).getByRole('listitem');
@@ -930,7 +919,7 @@ describe('a Session', () => {
   });
 
   it('keeps showing the queue once stopped, with Send now and no Stop', () => {
-    const stopped: Session = { ...working, status: 'waiting', waitingReason: 'stopped', canSteer: true, queue: [{ id: 3, text: 'Then add tests' }] };
+    const stopped: Session = { ...workingSession, status: 'waiting', waitingReason: 'stopped', canSteer: true, queue: [{ id: 3, text: 'Then add tests' }] };
     open(renderApp(new FakeMain({ projects: [billingApi], sessions: [stopped] })), stopped);
 
     expect(screen.getByRole('status', { name: 'Session status' }).textContent).toBe('Stopped');
@@ -940,7 +929,7 @@ describe('a Session', () => {
   });
 
   it('shows where the user interrupted the run', () => {
-    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [working] })), working);
+    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [workingSession] })), workingSession);
 
     act(() =>
       main.publish(
@@ -960,7 +949,7 @@ describe('a Session', () => {
   });
 
   it('offers Continue on a run Loom quit during, until the Session moves on', async () => {
-    const interrupted: Session = { ...working, status: 'waiting', waitingReason: 'interrupted' };
+    const interrupted: Session = { ...workingSession, status: 'waiting', waitingReason: 'interrupted' };
     const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [interrupted] })), interrupted);
     const transcript = [
       { kind: 'user' as const, id: 0, text: 'Say hello' },
@@ -979,7 +968,7 @@ describe('a Session', () => {
   });
 
   it('offers Continue on the Stopped note that ends the conversation', async () => {
-    const stopped: Session = { ...working, status: 'waiting', waitingReason: 'stopped' };
+    const stopped: Session = { ...workingSession, status: 'waiting', waitingReason: 'stopped' };
     const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [stopped] })), stopped);
     act(() =>
       main.publish(
@@ -1001,7 +990,7 @@ describe('a Session', () => {
   });
 
   it('offers Continue, not Retry, on an error partway through the answer', async () => {
-    const failed: Session = { ...working, status: 'waiting', waitingReason: 'error', error: 'Provider overloaded' };
+    const failed: Session = { ...workingSession, status: 'waiting', waitingReason: 'error', error: 'Provider overloaded' };
     const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [failed] })), failed);
     act(() =>
       main.publish(
@@ -1034,7 +1023,7 @@ describe('a Session', () => {
   });
 
   it('shows the error a failed run ended with', () => {
-    const failed: Session = { ...working, status: 'waiting', waitingReason: 'error', error: 'Insufficient credits' };
+    const failed: Session = { ...workingSession, status: 'waiting', waitingReason: 'error', error: 'Insufficient credits' };
     const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [failed] })), failed);
 
     act(() =>
@@ -1060,7 +1049,7 @@ describe('a Session', () => {
     [{ message: 'pnpm install exited with 1', source: 'worktree-script' }, 'The worktree script failed'],
     [{ message: 'Kept from an earlier Loom' }, 'Something went wrong'],
   ] as const)('titles the error %o in words, over the error itself', (error, title) => {
-    const failed: Session = { ...working, status: 'waiting', waitingReason: 'error', error: error.message };
+    const failed: Session = { ...workingSession, status: 'waiting', waitingReason: 'error', error: error.message };
     const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [failed] })), failed);
     act(() => main.publish('transcript', [{ kind: 'user', id: 1, text: 'Say hello' }, { kind: 'error', id: 2, ...error }], { sessionId: 7 }));
     const chat = within(screen.getByRole('log', { name: 'Conversation' }));
@@ -1069,7 +1058,7 @@ describe('a Session', () => {
   });
 
   it('shows why it is Waiting on an error when its conversation is not loaded', () => {
-    const failed: Session = { ...working, status: 'waiting', waitingReason: 'error', error: 'Insufficient credits' };
+    const failed: Session = { ...workingSession, status: 'waiting', waitingReason: 'error', error: 'Insufficient credits' };
     open(renderApp(new FakeMain({ projects: [billingApi], sessions: [failed] })), failed);
 
     expect(within(screen.getByRole('log', { name: 'Conversation' })).getByRole('alert').textContent).toContain('Insufficient credits');
@@ -1080,7 +1069,7 @@ describe('a Session', () => {
     const inbox = screen.getByRole('complementary', { name: 'Inbox' });
     expect(within(inbox).getByRole('button', { name: 'Say hello' })).toBeTruthy();
 
-    act(() => main.publish('sessions', [working]));
+    act(() => main.publish('sessions', [workingSession]));
     expect(within(inbox).queryByRole('button', { name: 'Say hello' })).toBeNull();
     fireEvent.click(within(inbox).getByRole('button', { name: 'Working' }));
     expect(within(inbox).getByRole('button', { name: 'Say hello' })).toBeTruthy();

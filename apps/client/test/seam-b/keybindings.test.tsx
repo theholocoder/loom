@@ -7,21 +7,16 @@ import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import type { KeybindingSettings } from '../../src/shared/shortcuts';
 import { settingsPage } from './settings-page';
 import { FakeMain } from './fake-main';
-import { billingApi } from './fixtures';
+import { billingApi, finishedSession } from './fixtures';
 
 afterEach(cleanup);
 
 function session(id: number): Session {
   return {
+    ...finishedSession,
     id,
-    projectId: 1,
     title: `Session ${id}`,
     workingCopy: { kind: 'worktree', path: `/home/dev/loom/worktrees/s${id}` },
-    agent: 'OpenCode',
-    status: 'waiting',
-    waitingReason: 'finished',
-    unread: false,
-    createdAt: 1,
     updatedAt: 10 - id,
   };
 }

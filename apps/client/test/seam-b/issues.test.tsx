@@ -5,7 +5,7 @@ import { startNewSession } from './new-session';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { renderApp } from './render-app';
-import { billingApi } from './fixtures';
+import { billingApi, finishedSession } from './fixtures';
 
 afterEach(cleanup);
 
@@ -13,18 +13,12 @@ const loginBug: Issue = { number: 31, title: 'Fix the login bug', body: 'SSO 500
 const darkMode: Issue = { number: 7, title: 'Dark mode', body: '', url: 'https://github.com/acme/billing-api/issues/7' };
 
 const fromIssue: Session = {
+  ...finishedSession,
   id: 9,
-  projectId: 1,
   title: '#31 Fix the login bug',
   workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/31-fix-login-bug' },
-  agent: 'OpenCode',
   branch: 'loom/31-fix-login-bug',
   issue: { number: 31, url: loginBug.url },
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
 };
 
 describe('starting a Session from an issue', () => {

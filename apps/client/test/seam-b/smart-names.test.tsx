@@ -8,7 +8,7 @@ import { startNewSession } from './new-session';
 import { settingsPage } from './settings-page';
 import { FakeMain } from './fake-main';
 import { typeIn } from './prompt';
-import { billingApi } from './fixtures';
+import { billingApi, workingSession } from './fixtures';
 
 afterEach(cleanup);
 
@@ -19,15 +19,10 @@ const MODELS: ModelChoice[] = [{ id: HAIKU, name: 'Claude Haiku 5.5', efforts: [
 const ON: SmartNamesSettings = { on: true, agent: 'OpenCode', model: HAIKU };
 
 const naming: Session = {
+  ...workingSession,
   id: 9,
-  projectId: 1,
   title: 'the login page redirects to itself',
   workingCopy: { kind: 'worktree', path: '' },
-  agent: 'OpenCode',
-  status: 'working',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
   setup: {
     steps: [
       { kind: 'name', state: 'running' },

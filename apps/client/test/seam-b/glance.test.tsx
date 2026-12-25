@@ -5,7 +5,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { Server, Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
-import { billingApi } from './fixtures';
+import { billingApi, worktreeSession } from './fixtures';
 
 afterEach(() => {
   cleanup();
@@ -13,19 +13,7 @@ afterEach(() => {
 });
 
 const native = { id: 'native', label: 'Native', state: 'connected' as const, bridge: { protocolVersion: 1, version: '0.1.0', os: 'linux', arch: 'x64', home: '/home/dev' } };
-const session: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Fix login',
-  workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/fix-login' },
-  branch: 'loom/12-invoices-show-the-wrong-currency',
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
+const session: Session = { ...worktreeSession, branch: 'loom/12-invoices-show-the-wrong-currency' };
 const full: Session = {
   ...session,
   agentSessionId: 'ses_abc123',

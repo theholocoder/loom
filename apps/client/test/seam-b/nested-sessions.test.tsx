@@ -9,22 +9,15 @@ import { settingsPage } from './settings-page';
 import { openFromSidebar } from './sidebar';
 import { typeIn } from './prompt';
 import { renderApp } from './render-app';
-import { billingApi } from './fixtures';
+import { billingApi, finishedSession } from './fixtures';
 
 afterEach(cleanup);
 
 const root: Session = {
-  id: 7,
-  projectId: 1,
+  ...finishedSession,
   title: 'Checkout redesign',
   workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/checkout-redesign' },
   branch: 'loom/checkout-redesign',
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
 };
 
 function openSession(session: Session) {

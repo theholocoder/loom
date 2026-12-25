@@ -2,11 +2,11 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { Branches, ForgeAccount, MergeRequestDetails, MyMergeRequest, MyMergeRequests, Project, Session, Timeline } from '../../src/shared/api';
+import type { Branches, ForgeAccount, MergeRequestDetails, MyMergeRequest, MyMergeRequests, Project, Timeline } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { newSessionButton, pickedProject } from './new-session';
 import { promptText, typeIn } from './prompt';
-import { loom } from './fixtures';
+import { loom, sessionStartedAt } from './fixtures';
 
 afterEach(cleanup);
 
@@ -58,19 +58,6 @@ const details: MergeRequestDetails = {
   approval: { needs: 'nothing' },
   reviews: [],
 };
-
-const session = (id: number, over: Partial<Session> = {}): Session => ({
-  id,
-  projectId: 1,
-  title: `Session ${id}`,
-  workingCopy: { kind: 'checkout', path: '/home/dev/loom' },
-  agent: 'OpenCode',
-  status: 'waiting',
-  unread: false,
-  createdAt: id,
-  updatedAt: id,
-  ...over,
-});
 
 function openScreen(main: FakeMain) {
   render(
@@ -204,7 +191,7 @@ describe('My merge requests', () => {
 
   it('opens the Session that links the merge request, or picks one of several, active ones first', async () => {
     const link = { number: 12, url: retries.url };
-    const sessions = [session(1, { mergeRequest: link, status: 'archived', updatedAt: 9, title: 'Old try' }), session(2, { mergeRequest: link, updatedAt: 5, title: 'Retries' })];
+    const sessions = [sessionStartedAt(1, { mergeRequest: link, status: 'archived', updatedAt: 9, title: 'Old try' }), sessionStartedAt(2, { mergeRequest: link, updatedAt: 5, title: 'Retries' })];
     const main = new FakeMain({ projects: [project], sessions }, { 'forge.myMergeRequests': () => listed, 'forge.mergeRequest': () => details });
     const view = openScreen(main);
 
@@ -421,7 +408,7 @@ describe('Start Session on a merge request', () => {
     ['only an archived Session links it', 'archived', 'Start Session'],
     ['no Session links it', undefined, 'Start Session'],
   ] as const)('fills one button when %s', async (_when, status, filled) => {
-    const sessions = status ? [session(1, { status, mergeRequest: { number: 12, url: retries.url } })] : [];
+    const sessions = status ? [sessionStartedAt(1, { status, mergeRequest: { number: 12, url: retries.url } })] : [];
     const view = openScreen(new FakeMain({ projects: [project], sessions }, { 'forge.myMergeRequests': () => listed }));
     fireEvent.click(await within(view).findByRole('button', { name: /Add retries/ }));
 

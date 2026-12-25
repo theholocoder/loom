@@ -6,7 +6,7 @@ import type { Session, TranscriptItem } from '../../src/shared/api';
 import { replyExcerpt } from '../../src/shared/quotes';
 import { FakeMain } from './fake-main';
 import { typeIn } from './prompt';
-import { loom } from './fixtures';
+import { loom, worktreeSession } from './fixtures';
 
 const NOW = new Date(2026, 10, 11, 10, 42).getTime();
 
@@ -19,15 +19,11 @@ afterEach(() => {
 });
 
 const fix: Session = {
+  ...worktreeSession,
   id: 1,
   projectId: loom.id,
-  title: 'Fix login',
   workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/s1' },
   branch: 'loom/s1',
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
   createdAt: NOW - 3_600_000,
   updatedAt: NOW - 60_000,
 };

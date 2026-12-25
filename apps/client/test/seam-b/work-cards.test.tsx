@@ -5,7 +5,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { ApprovalState, Session, TranscriptItem } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
-import { billingApi } from './fixtures';
+import { billingApi, workingSession } from './fixtures';
 
 // The library draws in a shadow DOM; these tests stop at the texts Loom hands it.
 vi.mock('@pierre/diffs/react', () => ({
@@ -19,17 +19,7 @@ vi.mock('@pierre/diffs/react', () => ({
 
 afterEach(cleanup);
 
-const working: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Fix the tests',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'OpenCode',
-  status: 'working',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
+const working: Session = { ...workingSession, title: 'Fix the tests' };
 
 function openSession(session: Session = working, handlers: ConstructorParameters<typeof FakeMain>[1] = {}) {
   const main = new FakeMain({ projects: [billingApi], sessions: [session] }, handlers);

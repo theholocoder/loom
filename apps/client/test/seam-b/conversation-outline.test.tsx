@@ -2,32 +2,19 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { type Session, type TranscriptItem } from '../../src/shared/api';
+import { type TranscriptItem } from '../../src/shared/api';
 import { replyPrompt } from '../../src/shared/quotes';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { fakeScrolling, recordScrollsIntoView, type FakeScrolling } from './scrolling';
-import { billingApi } from './fixtures';
+import { billingApi, finishedSession } from './fixtures';
 
 let scrolled: Element[] = [];
 beforeEach(() => {
   scrolled = recordScrollsIntoView();
 });
 afterEach(cleanup);
-
-const session: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Fix the timeout',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
 
 function conversationOf(turns: number): TranscriptItem[] {
   return Array.from({ length: turns }, (_, n): TranscriptItem[] => [
@@ -37,14 +24,14 @@ function conversationOf(turns: number): TranscriptItem[] {
 }
 
 function openSession(transcript: TranscriptItem[]) {
-  const main = new FakeMain({ projects: [billingApi], sessions: [session], settings: DEFAULT_SETTINGS });
-  main.publish('transcript', transcript, { sessionId: session.id });
+  const main = new FakeMain({ projects: [billingApi], sessions: [finishedSession], settings: DEFAULT_SETTINGS });
+  main.publish('transcript', transcript, { sessionId: finishedSession.id });
   render(
     <ApiProvider api={main}>
       <App />
     </ApiProvider>,
   );
-  openFromSidebar(session.title);
+  openFromSidebar(finishedSession.title);
   return main;
 }
 

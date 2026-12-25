@@ -5,7 +5,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session, SubscriptionLimits } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
-import { billingApi } from './fixtures';
+import { billingApi, finishedSession } from './fixtures';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -24,19 +24,12 @@ afterEach(() => {
 const project: Project = { ...billingApi, defaultAgent: 'Claude Code', forge: { state: 'no-remote', checking: false } };
 const native = { id: 'native', label: 'Native', state: 'connected' as const, bridge: { protocolVersion: 1, version: '0.1.0', os: 'linux', arch: 'x64', home: '/home/dev' } };
 const session: Session = {
-  id: 7,
-  projectId: 1,
+  ...finishedSession,
   title: 'Fix login',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
   branch: 'main',
   agent: 'Claude Code',
-  status: 'waiting',
-  waitingReason: 'finished',
   context: { used: 50_000, size: 200_000 },
   usage: { tokens: 125_000, reportedCost: 0, costUnknown: true, workingMs: 6 * MINUTE },
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
 };
 const MONDAY_9 = new Date(2026, 11, 7, 9, 0).getTime();
 const limits: SubscriptionLimits = {

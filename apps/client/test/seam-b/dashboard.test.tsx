@@ -4,7 +4,7 @@ import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session, UsageCost, UsageDashboard } from '../../src/shared/api';
 import { emptyDashboard, FakeMain } from './fake-main';
-import { loom } from './fixtures';
+import { loom, workingSession } from './fixtures';
 
 afterEach(cleanup);
 
@@ -13,14 +13,10 @@ const reported = (usd: number): UsageCost => ({ reported: usd, estimated: 0, api
 const project: Project = { ...loom, forge: { state: 'available', checking: false, kind: 'github', host: 'github.com', repository: 'theholocoder/loom' } };
 
 const session: Session = {
-  id: 7,
-  projectId: 1,
+  ...workingSession,
   title: 'Fix the login bug',
   workingCopy: { kind: 'checkout', path: '/home/dev/loom' },
-  agent: 'OpenCode',
   status: 'archived',
-  unread: false,
-  createdAt: 1,
   updatedAt: 2,
 };
 

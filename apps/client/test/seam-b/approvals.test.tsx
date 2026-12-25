@@ -7,21 +7,15 @@ import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { typeIn } from './prompt';
 import { renderApp } from './render-app';
-import { billingApi } from './fixtures';
+import { billingApi, finishedSession } from './fixtures';
 
 afterEach(cleanup);
 
 const waiting: Session = {
-  id: 7,
-  projectId: 1,
+  ...finishedSession,
   title: 'Ship it',
   workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/ship-it' },
-  agent: 'OpenCode',
-  status: 'waiting',
   waitingReason: 'approval',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
 };
 const forcePush: TranscriptItem = {
   kind: 'approval',

@@ -5,7 +5,7 @@ import { Dates, ownLocale } from '../../src/shared/dates';
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
 import { renderApp } from './render-app';
-import { billingApi } from './fixtures';
+import { billingApi, worktreeSession } from './fixtures';
 
 afterEach(() => {
   cleanup();
@@ -17,17 +17,9 @@ const url = 'https://gitlab.com/acme/billing-api/-/merge_requests/12';
 
 function session(fields: Partial<Session> = {}): Session {
   return {
+    ...worktreeSession,
     id: 1,
-    projectId: 1,
-    title: 'Fix login',
     workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/fix-login' },
-    agent: 'OpenCode',
-    status: 'waiting',
-    waitingReason: 'finished',
-    branch: 'loom/fix-login',
-    unread: false,
-    createdAt: 1,
-    updatedAt: 1,
     ...fields,
   };
 }

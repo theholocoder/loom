@@ -5,23 +5,9 @@ import { ApiProvider } from '../../src/renderer/api';
 import { type Session } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { FakeMain } from './fake-main';
-import { billingApi } from './fixtures';
+import { billingApi, worktreeSession } from './fixtures';
 
 afterEach(cleanup);
-
-const worktreeSession: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Fix login',
-  workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/fix-login' },
-  branch: 'loom/fix-login',
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
 
 function renderInfo(session: Session = worktreeSession, handlers: ConstructorParameters<typeof FakeMain>[1] = {}) {
   const main = new FakeMain({ projects: [billingApi], sessions: [session], settings: DEFAULT_SETTINGS }, handlers);

@@ -3,13 +3,13 @@ import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { type Session, type TranscriptItem } from '../../src/shared/api';
+import { type TranscriptItem } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { recordScrollsIntoView } from './scrolling';
 import { typeIn } from './prompt';
-import { billingApi } from './fixtures';
+import { billingApi, finishedSession } from './fixtures';
 
 const markdownRenders = vi.hoisted(() => ({ count: 0 }));
 const conversationRenders = vi.hoisted(() => ({ count: 0 }));
@@ -38,19 +38,6 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const session: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Fix the timeout',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
-
 function conversationOf(turns: number): TranscriptItem[] {
   return Array.from({ length: turns }, (_, n): TranscriptItem[] => [
     { kind: 'user', id: 2 * n, text: `Question ${n}` },
@@ -61,8 +48,8 @@ function conversationOf(turns: number): TranscriptItem[] {
 type Handlers = NonNullable<ConstructorParameters<typeof FakeMain>[1]>;
 
 function renderLoom(transcript: TranscriptItem[], { handlers }: { handlers?: Handlers } = {}) {
-  const main = new FakeMain({ projects: [billingApi], sessions: [session], settings: DEFAULT_SETTINGS }, handlers);
-  main.publish('transcript', transcript, { sessionId: session.id });
+  const main = new FakeMain({ projects: [billingApi], sessions: [finishedSession], settings: DEFAULT_SETTINGS }, handlers);
+  main.publish('transcript', transcript, { sessionId: finishedSession.id });
   render(
     <ApiProvider api={main}>
       <App />
@@ -73,7 +60,7 @@ function renderLoom(transcript: TranscriptItem[], { handlers }: { handlers?: Han
 
 function openSession(transcript: TranscriptItem[], options?: Parameters<typeof renderLoom>[1]) {
   const main = renderLoom(transcript, options);
-  openFromSidebar(session.title);
+  openFromSidebar(finishedSession.title);
   return main;
 }
 
@@ -81,12 +68,12 @@ function openSession(transcript: TranscriptItem[], options?: Parameters<typeof r
 const conversation = () => within(screen.getByRole('log', { name: 'Conversation' }));
 const prompt = () => within(screen.getByRole('form', { name: 'Composer' })).getByRole('textbox', { name: 'Prompt' });
 const showEarlier = () => fireEvent.click(conversation().getByRole('button', { name: 'Show earlier messages' }));
-const foundOnTurn2: Handlers = { 'sessions.searchConversations': () => [{ id: session.id, itemId: 5, words: ['redis'], excerpt: 'Answer 2' }] };
+const foundOnTurn2: Handlers = { 'sessions.searchConversations': () => [{ id: finishedSession.id, itemId: 5, words: ['redis'], excerpt: 'Answer 2' }] };
 const showFromSearch = async () => {
   fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });
   const palette = within(screen.getByRole('dialog', { name: 'Command palette' }));
   fireEvent.change(palette.getByRole('combobox', { name: 'Search Sessions and actions' }), { target: { value: 'redis' } });
-  fireEvent.click(await palette.findByRole('option', { name: session.title }));
+  fireEvent.click(await palette.findByRole('option', { name: finishedSession.title }));
   await waitFor(() => expect(questionsShown()[0]).toBe('Question 2'));
 };
 const questionsShown = () => conversation().queryAllByText(/^Question \d+$/).map((el) => el.textContent);
@@ -106,7 +93,7 @@ describe('a long conversation', () => {
     const main = openSession(conversationOf(3));
     const renders = markdownRenders.count;
 
-    main.publish('sessions', [{ ...session, title: 'Fix the export timeout' }]);
+    main.publish('sessions', [{ ...finishedSession, title: 'Fix the export timeout' }]);
 
     await waitFor(() => expect(screen.getAllByText('Fix the export timeout').length).toBeGreaterThan(0));
     expect(markdownRenders.count).toBe(renders);
@@ -135,7 +122,7 @@ describe('a long conversation', () => {
     const main = renderLoom(conversationOf(25), { handlers: foundOnTurn2 });
     await showFromSearch();
 
-    main.publish('transcript', conversationOf(27), { sessionId: session.id });
+    main.publish('transcript', conversationOf(27), { sessionId: finishedSession.id });
 
     await waitFor(() => expect(questionsShown().at(-1)).toBe('Question 26'));
     expect(questionsShown()[0]).toBe('Question 2');

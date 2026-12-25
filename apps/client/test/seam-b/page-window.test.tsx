@@ -5,7 +5,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { promptText, typeIn } from './prompt';
-import { billingApi } from './fixtures';
+import { billingApi, finishedSession } from './fixtures';
 
 afterEach(() => {
   cleanup();
@@ -14,16 +14,11 @@ afterEach(() => {
 
 const project: Project = { ...billingApi, forge: { state: 'available', kind: 'github', checking: false } };
 const session = (id: number, title: string): Session => ({
+  ...finishedSession,
   id,
-  projectId: 1,
   title,
   workingCopy: { kind: 'worktree', path: `/home/dev/loom/worktrees/billing-api/${id}` },
   branch: `loom/${id}`,
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
   updatedAt: 10 - id,
 });
 

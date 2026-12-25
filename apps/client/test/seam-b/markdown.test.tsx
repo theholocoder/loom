@@ -5,7 +5,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { Session, TranscriptItem } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
-import { billingApi } from './fixtures';
+import { billingApi, finishedSession } from './fixtures';
 
 afterEach(cleanup);
 
@@ -18,18 +18,7 @@ beforeEach(() => {
   });
 });
 
-const finished: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Explain the tests',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
+const finished: Session = { ...finishedSession, title: 'Explain the tests' };
 
 function openSession(session: Session = finished) {
   const main = new FakeMain({ projects: [billingApi], sessions: [session] });

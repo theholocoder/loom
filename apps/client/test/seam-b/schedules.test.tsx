@@ -7,7 +7,7 @@ import type { Schedule } from '../../src/shared/schedules';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { FakeMain } from './fake-main';
 import { promptText } from './prompt';
-import { billingApi } from './fixtures';
+import { billingApi, finishedSession } from './fixtures';
 
 afterEach(cleanup);
 
@@ -31,19 +31,7 @@ const summary: Schedule = {
   nextRunAt: tomorrow.getTime(),
 };
 
-const run: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Daily summary, Dec 22',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  scheduleId: 3,
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
+const run: Session = { ...finishedSession, title: 'Daily summary, Dec 22', scheduleId: 3 };
 
 function openSchedules({ schedules = [summary], sessions = [] as Session[], projects = [billingApi] } = {}, handlers: ConstructorParameters<typeof FakeMain>[1] = {}) {
   const main = new FakeMain({ environments: [environment], projects, sessions, schedules, settings: { ...DEFAULT_SETTINGS, hourCycle: '24h' } }, handlers);

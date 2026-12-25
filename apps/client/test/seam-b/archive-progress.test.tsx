@@ -5,21 +5,16 @@ import { withDetails } from '../../src/shared/errors';
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
 import { renderApp } from './render-app';
-import { billingApi } from './fixtures';
+import { billingApi, finishedSession } from './fixtures';
 
 afterEach(cleanup);
 
 const done: Session = {
+  ...finishedSession,
   id: 8,
-  projectId: 1,
   title: 'Fix the login bug',
   workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/login' },
   branch: 'loom/login',
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
   updatedAt: 1_000,
 };
 const other: Session = { ...done, id: 9, title: 'Rate-limit webhooks', branch: 'loom/webhooks', updatedAt: 2_000 };

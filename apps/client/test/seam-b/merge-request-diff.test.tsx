@@ -6,7 +6,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { MergeRequestDetails, MergeRequestDiff, Project, Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
-import { billingApi } from './fixtures';
+import { billingApi, worktreeSession } from './fixtures';
 
 type DiffProps = { patch: string; options: { onGutterUtilityClick?: (range: SelectedLineRange) => void } };
 const drawn = vi.hoisted(() => new Map<string, DiffProps>());
@@ -30,21 +30,7 @@ afterEach(() => {
 
 const project: Project = { ...billingApi, forge: { state: 'available', checking: false, kind: 'github', host: 'github.com', repository: 'acme/billing-api' } };
 const url = 'https://github.com/acme/billing-api/pull/40';
-const session: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Fix login',
-  workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/fix-login' },
-  branch: 'loom/fix-login',
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-  mergeRequest: { number: 40, url },
-  mergeRequestState: 'open',
-};
+const session: Session = { ...worktreeSession, mergeRequest: { number: 40, url }, mergeRequestState: 'open' };
 
 const details: MergeRequestDetails = {
   number: 40,

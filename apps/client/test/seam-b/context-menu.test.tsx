@@ -5,10 +5,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { Session, TranscriptItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { promptText, selectIn, typeIn } from './prompt';
-import { loom } from './fixtures';
-
-const NOW = new Date(2026, 10, 11, 10, 42).getTime();
-const HOUR = 3_600_000;
+import { loom, NOW, HOUR, finishedSession } from './fixtures';
 
 let clipboard: string[];
 let pasted: string;
@@ -41,15 +38,12 @@ let nextId = 1;
 function session(change: Partial<Session> = {}): Session {
   const id = nextId++;
   return {
+    ...finishedSession,
     id,
     projectId: loom.id,
     title: `Session ${id}`,
     workingCopy: { kind: 'worktree', path: `/home/dev/loom/worktrees/s${id}` },
     branch: `loom/s${id}`,
-    agent: 'OpenCode',
-    status: 'waiting',
-    waitingReason: 'finished',
-    unread: false,
     createdAt: NOW - HOUR,
     updatedAt: NOW - 60_000,
     ...change,

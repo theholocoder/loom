@@ -5,23 +5,18 @@ import { ApiProvider } from '../../src/renderer/api';
 import { type Project, type Session } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { FakeMain } from './fake-main';
-import { billingApi } from './fixtures';
+import { billingApi, workingSession } from './fixtures';
 
 afterEach(cleanup);
 
 const project: Project = { ...billingApi, defaultAgent: 'Claude Code' };
 
 const cart: Session = {
+  ...workingSession,
   id: 8,
-  projectId: 1,
   title: 'Cart',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
   branch: 'main',
   agent: 'Claude Code',
-  status: 'working',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
 };
 
 describe('a Session whose agent Loom had to look for again', () => {

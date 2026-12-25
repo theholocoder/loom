@@ -8,7 +8,7 @@ import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { type LayoutSettings, type SessionPanels } from '../../src/shared/panels';
 import { openFromSidebar } from './sidebar';
 import { FakeMain, HIDDEN_PANELS, SHOWN_PANELS } from './fake-main';
-import { billingApi } from './fixtures';
+import { billingApi, worktreeSession } from './fixtures';
 
 type DiffProps = { patch: string; options: { onGutterUtilityClick?: (range: SelectedLineRange) => void } };
 const drawn = vi.hoisted(() => new Map<string, DiffProps>());
@@ -27,20 +27,7 @@ vi.mock('@pierre/diffs/react', () => ({
 
 afterEach(cleanup);
 
-const session: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Fix login',
-  workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/fix-login' },
-  branch: 'loom/fix-login',
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-  diffStat: { files: 1, added: 1, removed: 1 },
-};
+const session: Session = { ...worktreeSession, diffStat: { files: 1, added: 1, removed: 1 } };
 const other: Session = { ...session, id: 8, title: 'Fix billing' };
 const loginTs = 'src/auth/login.ts';
 const summary: DiffSummary = {

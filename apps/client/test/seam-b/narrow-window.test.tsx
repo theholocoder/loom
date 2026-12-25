@@ -8,7 +8,7 @@ import { type PanelAreaState, type SessionPanels } from '../../src/shared/panels
 import type { InboxSettings } from '../../src/shared/window';
 import { FakeMain, SHOWN_PANELS } from './fake-main';
 import { recordScrollsIntoView } from './scrolling';
-import { billingApi } from './fixtures';
+import { billingApi, worktreeSession } from './fixtures';
 
 function resizeWindow(width: number) {
   act(() => {
@@ -22,24 +22,11 @@ afterEach(() => {
   window.innerWidth = 1440;
 });
 
-const session: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Fix login',
-  workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/fix-login' },
-  branch: 'loom/fix-login',
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
-const other: Session = { ...session, id: 8, title: 'Fix billing', workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/fix-billing' } };
+const other: Session = { ...worktreeSession, id: 8, title: 'Fix billing', workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/fix-billing' } };
 
 function renderApp({ side, inbox }: { side?: Partial<PanelAreaState>; inbox?: InboxSettings } = {}) {
-  const main = new FakeMain({ projects: [billingApi], sessions: [session, other], settings: { ...DEFAULT_SETTINGS, ...(inbox && { inbox }) } });
-  if (side) main.publish('panels', { ...SHOWN_PANELS, side: { ...SHOWN_PANELS.side, ...side } }, { sessionId: session.id });
+  const main = new FakeMain({ projects: [billingApi], sessions: [worktreeSession, other], settings: { ...DEFAULT_SETTINGS, ...(inbox && { inbox }) } });
+  if (side) main.publish('panels', { ...SHOWN_PANELS, side: { ...SHOWN_PANELS.side, ...side } }, { sessionId: worktreeSession.id });
   render(
     <ApiProvider api={main}>
       <App />
@@ -49,13 +36,13 @@ function renderApp({ side, inbox }: { side?: Partial<PanelAreaState>; inbox?: In
 }
 
 const inbox = () => screen.getByRole('complementary', { name: 'Inbox' });
-const openSession = (title = session.title) => fireEvent.click(within(inbox()).getByRole('button', { name: title }));
+const openSession = (title = worktreeSession.title) => fireEvent.click(within(inbox()).getByRole('button', { name: title }));
 const header = () => screen.getByRole('region', { name: 'Session header' });
 const sideArea = () => screen.queryByRole('complementary', { name: 'Side area' });
 const scrim = () => document.querySelector<HTMLElement>('.drawer-scrim');
 const press = (key: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(document.activeElement ?? document.body, { key, ...init });
 const kept = (main: FakeMain) =>
-  main.invoked.filter((c) => c.command === 'sessions.setPanels' && (c.params as { id: number }).id === session.id).map((c) => (c.params as { panels: SessionPanels }).panels.side);
+  main.invoked.filter((c) => c.command === 'sessions.setPanels' && (c.params as { id: number }).id === worktreeSession.id).map((c) => (c.params as { panels: SessionPanels }).panels.side);
 const inboxCalls = (main: FakeMain) => main.calls('settings.set').map((change) => (change as SettingsChange).inbox);
 const inboxWidth = () => (document.querySelector('.app') as HTMLElement).style.getPropertyValue('--inbox-width');
 
@@ -289,7 +276,7 @@ describe('in a narrow window', () => {
     openSession(last);
     const scrolled = recordScrollsIntoView();
     toggleInbox();
-    act(() => main.publish('sessions', [session, other].map((s) => (s.title === last ? { ...s, pinned: true } : s))));
+    act(() => main.publish('sessions', [worktreeSession, other].map((s) => (s.title === last ? { ...s, pinned: true } : s))));
     scrolled.length = 0;
     toggleInbox();
     expect(scrolled).toEqual([within(inbox()).getByRole('button', { name: last })]);

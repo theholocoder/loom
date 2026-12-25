@@ -4,7 +4,7 @@ import type { Project, Session } from '../../src/shared/api';
 import { emptyDashboard, FakeMain } from './fake-main';
 import { typeIn } from './prompt';
 import { renderApp } from './render-app';
-import { loom as sharedLoom } from './fixtures';
+import { loom as sharedLoom, finishedSession } from './fixtures';
 
 afterEach(cleanup);
 
@@ -16,15 +16,11 @@ let nextId = 1;
 function session(change: Partial<Session>): Session {
   const id = nextId++;
   return {
+    ...finishedSession,
     id,
     projectId: loom.id,
     title: `Session ${id}`,
     workingCopy: { kind: 'checkout', path: '/home/dev/code/loom' },
-    agent: 'OpenCode',
-    status: 'waiting',
-    waitingReason: 'finished',
-    unread: false,
-    createdAt: 1,
     updatedAt: 2,
     ...change,
   };

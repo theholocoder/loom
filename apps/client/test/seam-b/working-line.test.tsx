@@ -5,7 +5,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { AgentRun, EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
-import { billingApi } from './fixtures';
+import { billingApi, workingSession } from './fixtures';
 
 const conversationRenders = vi.hoisted(() => ({ count: 0 }));
 vi.mock('../../src/renderer/MessageTimes', async (importOriginal) => {
@@ -32,13 +32,8 @@ afterEach(() => {
 });
 
 const working: Session = {
-  id: 7,
-  projectId: 1,
+  ...workingSession,
   title: 'Upgrade React',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'OpenCode',
-  status: 'working',
-  unread: false,
   createdAt: START,
   updatedAt: START,
 };

@@ -6,7 +6,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { DiffFile, DiffSummary, MergeRequestDetails, MergeRequestDiff, Project, ReviewThread, Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
-import { billingApi } from './fixtures';
+import { billingApi, worktreeSession } from './fixtures';
 
 type Handlers = NonNullable<ConstructorParameters<typeof FakeMain>[1]>;
 
@@ -49,17 +49,7 @@ const thread: ReviewThread = {
   canResolve: true,
 };
 const session: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Fix login',
-  workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/fix-login' },
-  branch: 'loom/fix-login',
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
+  ...worktreeSession,
   mergeRequest: { number: 40, url },
   mergeRequestState: 'open',
   babysit: { stale: false, lastPollAt: 1 },

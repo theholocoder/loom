@@ -6,22 +6,17 @@ import { FakeMain } from './fake-main';
 import { settingsPage } from './settings-page';
 import { promptText, typeIn } from './prompt';
 import { renderApp } from './render-app';
-import { billingApi } from './fixtures';
+import { billingApi, workingSession } from './fixtures';
 
 afterEach(cleanup);
 
 const archived: Session = {
-  id: 7,
-  projectId: 1,
+  ...workingSession,
   title: 'Fix login',
   workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/fix-login' },
   branch: 'loom/fix-login',
   mergeRequest: { number: 12, url: 'https://github.com/acme/billing-api/pull/12' },
-  agent: 'OpenCode',
   status: 'archived',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
 };
 
 function openArchived(handlers: ConstructorParameters<typeof FakeMain>[1] = {}): FakeMain {

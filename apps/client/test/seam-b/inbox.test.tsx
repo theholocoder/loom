@@ -5,7 +5,7 @@ import { FakeMain } from './fake-main';
 import { typeIn } from './prompt';
 import { settingsPage } from './settings-page';
 import { renderApp } from './render-app';
-import { loom } from './fixtures';
+import { loom, finishedSession } from './fixtures';
 
 afterEach(() => {
   cleanup();
@@ -32,14 +32,11 @@ let nextId = 1;
 function session(change: Partial<Session>): Session {
   const id = nextId++;
   return {
+    ...finishedSession,
     id,
     projectId: loom.id,
     title: `Session ${id}`,
     workingCopy: { kind: 'checkout', path: '/home/dev/loom' },
-    agent: 'OpenCode',
-    status: 'waiting',
-    waitingReason: 'finished',
-    unread: false,
     createdAt: NOW - 3_600_000,
     updatedAt: NOW - 60_000,
     ...change,

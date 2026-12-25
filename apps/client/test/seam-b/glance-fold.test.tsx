@@ -7,7 +7,7 @@ import type { Project, Session } from '../../src/shared/api';
 import type { Schedule } from '../../src/shared/schedules';
 import { FakeMain, HIDDEN_PANELS } from './fake-main';
 import { openFromSidebar } from './sidebar';
-import { billingApi } from './fixtures';
+import { billingApi, worktreeSession } from './fixtures';
 
 const WHOLE: Record<string, number> = { branch: 200, schedule: 100, 'merge-request': 230, changes: 130, issue: 60, usage: 100, sessions: 120, subagents: 100, servers: 80, commands: 160 };
 const COMPACT: Record<string, number> = { ...WHOLE, 'merge-request': 190, changes: 80 };
@@ -48,17 +48,8 @@ afterEach(() => {
 });
 
 const session: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Fix login',
-  workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/fix-login' },
+  ...worktreeSession,
   branch: 'loom/12-invoices-show-the-wrong-currency-for-customers-billed-in-another-one',
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
   issue: { number: 31, url: 'https://github.com/acme/billing-api/issues/31' },
   mergeRequest: { number: 40, url: 'https://github.com/acme/billing-api/pull/40' },
   mergeRequestState: 'open',

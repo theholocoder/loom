@@ -5,22 +5,11 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
-import { billingApi } from './fixtures';
+import { billingApi, workingSession } from './fixtures';
 
 afterEach(cleanup);
 
-const working: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Say hello',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'OpenCode',
-  status: 'working',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
-const failed: Session = { ...working, status: 'waiting', waitingReason: 'error', error: 'Native could not start: spawn ENOENT' };
+const failed: Session = { ...workingSession, status: 'waiting', waitingReason: 'error', error: 'Native could not start: spawn ENOENT' };
 
 const environment = (state: EnvironmentStatus['state']): EnvironmentStatus => ({ id: 'native', label: 'Native', state });
 
@@ -38,8 +27,8 @@ function openSession(main: FakeMain, session: Session, transcript: TranscriptIte
 
 describe('a Working Session whose Environment is starting', () => {
   it('shows "Starting Native…" until the Environment is connected', () => {
-    const main = new FakeMain({ projects: [billingApi], sessions: [working], environments: [environment('starting')] });
-    const chat = openSession(main, working, [{ kind: 'user', id: 1, text: 'Say hello' }]);
+    const main = new FakeMain({ projects: [billingApi], sessions: [workingSession], environments: [environment('starting')] });
+    const chat = openSession(main, workingSession, [{ kind: 'user', id: 1, text: 'Say hello' }]);
 
     expect(chat.getByText('Starting Native…')).toBeTruthy();
 
@@ -48,8 +37,8 @@ describe('a Working Session whose Environment is starting', () => {
   });
 
   it('shows "Starting Native…" while the Environment waits to restart', () => {
-    const main = new FakeMain({ projects: [billingApi], sessions: [working], environments: [environment('disconnected')] });
-    expect(openSession(main, working).getByText('Starting Native…')).toBeTruthy();
+    const main = new FakeMain({ projects: [billingApi], sessions: [workingSession], environments: [environment('disconnected')] });
+    expect(openSession(main, workingSession).getByText('Starting Native…')).toBeTruthy();
   });
 });
 

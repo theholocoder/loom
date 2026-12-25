@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ConversationMatch, Project, Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { renderApp } from './render-app';
-import { billingApi } from './fixtures';
+import { billingApi, finishedSession } from './fixtures';
 
 afterEach(cleanup);
 
@@ -19,16 +19,10 @@ const web: Project = {
 
 function session(id: number, fields: Partial<Session>): Session {
   return {
+    ...finishedSession,
     id,
-    projectId: 1,
     title: `Session ${id}`,
     workingCopy: { kind: 'worktree', path: `/home/dev/loom/worktrees/s${id}` },
-    agent: 'OpenCode',
-    status: 'waiting',
-    waitingReason: 'finished',
-    unread: false,
-    createdAt: 1,
-    updatedAt: 1,
     ...fields,
   };
 }

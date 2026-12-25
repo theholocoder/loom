@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session, TranscriptItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { renderApp } from './render-app';
-import { billingApi } from './fixtures';
+import { billingApi, finishedSession } from './fixtures';
 
 let now = 1_000_000;
 beforeEach(() => {
@@ -20,15 +20,10 @@ const later = (ms: number) => {
 
 function session(id: number, fields: Partial<Session> = {}): Session {
   return {
+    ...finishedSession,
     id,
-    projectId: 1,
     title: `Session ${id}`,
     workingCopy: { kind: 'worktree', path: `/home/dev/loom/worktrees/s${id}` },
-    agent: 'OpenCode',
-    status: 'waiting',
-    waitingReason: 'finished',
-    unread: false,
-    createdAt: 1,
     updatedAt: 10 - id,
     ...fields,
   };
