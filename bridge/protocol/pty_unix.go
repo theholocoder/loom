@@ -23,10 +23,10 @@ func startTerminal(cmd *exec.Cmd, size terminalSize, grace time.Duration) (*os.F
 		return nil, nil, err
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
-	// proc.Start adds Setsid; Setctty makes the tty (the child's fd 0) its
+	// proc.StartTerminal adds Setsid; Setctty makes the tty (the child's fd 0) its
 	// controlling terminal, so job control and Ctrl+C work.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setctty: true}
-	group, err := proc.Start(cmd, grace)
+	group, err := proc.StartTerminal(cmd, grace)
 	// The child has its own copy; the master reaches EOF once it is closed.
 	_ = tty.Close()
 	if err != nil {

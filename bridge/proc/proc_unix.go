@@ -29,6 +29,7 @@ func Detach(cmd *exec.Cmd) {
 type Group struct {
 	cmd   *exec.Cmd
 	pgid  int
+	ask   []syscall.Signal
 	grace time.Duration
 	done  chan struct{}
 
@@ -38,6 +39,16 @@ type Group struct {
 }
 
 func Start(cmd *exec.Cmd, grace time.Duration) (*Group, error) {
+	return start(cmd, grace, syscall.SIGTERM)
+}
+
+// StartTerminal is Start for a terminal's shell: an interactive shell ignores
+// SIGTERM, and ends on the SIGHUP a closing terminal sends.
+func StartTerminal(cmd *exec.Cmd, grace time.Duration) (*Group, error) {
+	return start(cmd, grace, syscall.SIGHUP, syscall.SIGTERM)
+}
+
+func start(cmd *exec.Cmd, grace time.Duration, ask ...syscall.Signal) (*Group, error) {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
@@ -48,7 +59,7 @@ func Start(cmd *exec.Cmd, grace time.Duration) (*Group, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	return &Group{cmd: cmd, pgid: cmd.Process.Pid, grace: grace, done: make(chan struct{})}, nil
+	return &Group{cmd: cmd, pgid: cmd.Process.Pid, ask: ask, grace: grace, done: make(chan struct{})}, nil
 }
 
 func (g *Group) Stop() {
@@ -65,7 +76,9 @@ func (g *Group) Stop() {
 		return
 	default:
 	}
-	_ = syscall.Kill(-g.pgid, syscall.SIGTERM)
+	for _, signal := range g.ask {
+		_ = syscall.Kill(-g.pgid, signal)
+	}
 	go func() {
 		select {
 		case <-g.done:
