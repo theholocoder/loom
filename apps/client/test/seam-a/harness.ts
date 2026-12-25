@@ -409,3 +409,9 @@ export async function waitingSession(machine: Machine, checkout: string, { promp
   await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
   return { main, id };
 }
+
+export const prompts = (machine: Machine) =>
+  machine
+    .acpMessages()
+    .filter((m) => m.message.method === 'session/prompt')
+    .map((m) => (m.message.params?.prompt as Array<{ text: string }>)[0]!.text);

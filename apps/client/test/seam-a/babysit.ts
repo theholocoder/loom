@@ -71,11 +71,6 @@ export async function pollNow(main: MainHarness, id: number) {
   await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).babysit!.lastPollAt === at);
 }
 
-export const prompts = (machine: Machine) =>
-  machine
-    .acpMessages()
-    .filter((m) => m.message.method === 'session/prompt')
-    .map((m) => (m.message.params?.prompt as Array<{ text: string }>)[0]!.text);
 export const infoCards = (items: TranscriptItem[]) => items.filter((i) => i.kind === 'feedback-info');
 export const graphql = (machine: Machine) => machine.forgeCliInvocations('gh').filter((args) => args[0] === 'api' && args[1] === 'graphql');
 

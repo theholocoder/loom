@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { machineWith, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
+import { machineWith, prompts, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
 import type { AgentAdapter, AgentEvent, AgentSession, OpenOptions, Steered } from '../../src/main/agents/adapter';
 import type { Session, TranscriptItem } from '../../src/shared/api';
 
@@ -14,12 +14,6 @@ async function withSession(machine: Machine, checkout: string, { prompt = 'First
 const queued = (s: Session) => (s.queue ?? []).map((m) => m.text);
 
 const shown = (items: TranscriptItem[]) => items.map((i) => (i.kind === 'interruption' ? [i.kind, i.by] : [i.kind, 'text' in i ? i.text : '']));
-
-const prompts = (machine: Machine) =>
-  machine
-    .acpMessages()
-    .filter((m) => m.message.method === 'session/prompt')
-    .map((m) => (m.message.params?.prompt as Array<{ text: string }>)[0]!.text);
 
 describe("a Working Session's queue", () => {
   it('takes messages sent while Working, and sends them one by one as runs settle, staying Working', async () => {

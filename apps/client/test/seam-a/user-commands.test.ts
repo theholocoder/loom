@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { machineWith, processEnded, ready, session, startMain, tempDir, until, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
+import { machineWith, processEnded, prompts, ready, session, startMain, tempDir, until, waitFor, type AcpTurn, type MainHarness } from './harness';
 import type { Session, TranscriptItem, UserCommandItem } from '../../src/shared/api';
 
 const isWaiting = (s: Session) => s.status === 'waiting';
@@ -31,12 +31,6 @@ async function runToEnd(main: MainHarness, id: number, command: string): Promise
   await main.api.invoke('sessions.runUserCommand', { id, command });
   return (await cards(main, id, allEnded(before + 1))).at(-1)!;
 }
-
-const prompts = (machine: Machine) =>
-  machine
-    .acpMessages()
-    .filter((m) => m.message.method === 'session/prompt')
-    .map((m) => (m.message.params?.prompt as Array<{ text: string }>)[0]!.text);
 
 const statusOf = async (main: MainHarness, id: number) => (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { machineWith, processEnded, ready, session, startMain, tempDir, waitFor, waiting, withProject, type Machine, type OpencodeScript } from './harness';
+import { machineWith, processEnded, prompts, ready, session, startMain, tempDir, waitFor, waiting, withProject, type Machine, type OpencodeScript } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
 import { CONTINUE_PROMPT, IDLE_STOP_MS } from '../../src/main/sessions/sessions';
 
@@ -209,12 +209,6 @@ describe('a run in flight when Loom quit', () => {
 });
 
 describe('a run that ended early', () => {
-  const prompts = (machine: Machine) =>
-    machine
-      .acpMessages()
-      .filter((m) => m.message.method === 'session/prompt')
-      .map((m) => (m.message.params?.prompt as Array<{ text: string }>)[0]!.text);
-
   it('goes on when Stopped: Continue has the agent carry on where it was stopped', async () => {
     const { machine, checkout } = machineWith({ turns: [{ chunks: ['Halfway'], hold: 'never' }, { chunks: ['Carrying on.'] }] }, { models });
     const { main, project } = await withProject(machine, checkout);

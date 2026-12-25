@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { session, waitFor, type AcpTurn, type Machine } from './harness';
+import { prompts, session, waitFor, type AcpTurn } from './harness';
 import { DEFAULT_INSTRUCTIONS } from './nested-sessions';
 import { GITHUB, GITLAB, pr, mr, type MergeRequests, machineOn, withSession, cards } from './merge-requests';
 
@@ -142,12 +142,6 @@ describe("the agent's Link merge request tool", () => {
 });
 
 describe('the Merge request action', () => {
-  const prompts = (machine: Machine) =>
-    machine
-      .acpMessages()
-      .filter((m) => m.message.method === 'session/prompt')
-      .map((m) => (m.message.params?.prompt as Array<{ text: string }>)[0]!.text);
-
   it('asks the agent to open or update the Merge request with gh, queued while the Session is Working', async () => {
     const { machine, checkout } = machineOn('gh', GITHUB, { turns: [{ chunks: ['Working.'], hold: 'first' }, { chunks: ['Opened.'] }] });
     const { main, id } = await withSession(machine, checkout);
