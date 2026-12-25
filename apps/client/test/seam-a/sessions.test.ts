@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
-import { eventually, machineWith, ready, session, signedIn, started, startMain, tempDir, tempMachine, waitFor, withProject } from './harness';
+import { eventually, machineWith, processEnded, ready, session, signedIn, started, startMain, tempDir, tempMachine, waitFor, withProject } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
 
 const agentText = (items: TranscriptItem[]) =>
@@ -442,17 +442,6 @@ describe('Merge requests and links', () => {
     expect(main.opened).toEqual(['https://gitlab.com/acme/billing-api/-/merge_requests/87']);
   });
 });
-
-async function processEnded(pid: number): Promise<void> {
-  await eventually(() => {
-    try {
-      process.kill(pid, 0);
-      return undefined;
-    } catch {
-      return true;
-    }
-  });
-}
 
 describe("a Session's transcript", () => {
   it('loses at most about a second of streaming text when main is killed mid-stream', async () => {

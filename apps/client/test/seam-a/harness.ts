@@ -346,7 +346,7 @@ export async function until(check: () => boolean, timeoutMs = WAIT_MS): Promise<
   await polled(() => (check() ? true : undefined), () => 'timed out', timeoutMs);
 }
 
-function running(pid: number): boolean {
+export function running(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;

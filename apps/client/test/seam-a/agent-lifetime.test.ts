@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { machineWith, processEnded, prompts, ready, session, startMain, tempDir, waitFor, waiting, withProject, type Machine, type OpencodeScript } from './harness';
+import { machineWith, processEnded, prompts, ready, running, session, startMain, tempDir, waitFor, waiting, withProject, type Machine, type OpencodeScript } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
 import { CONTINUE_PROMPT, IDLE_STOP_MS } from '../../src/main/sessions/sessions';
 
@@ -10,15 +10,6 @@ const models = [
 
 function agentPids(machine: Machine): number[] {
   return [...new Set(machine.acpMessages().map((m) => m.pid))];
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function methods(machine: Machine): string[] {
@@ -41,7 +32,7 @@ describe("a Session's agent process", () => {
     const [pid] = agentPids(machine);
 
     await main.elapse(IDLE_STOP_MS - 1);
-    expect(alive(pid!)).toBe(true);
+    expect(running(pid!)).toBe(true);
 
     await main.elapse(1);
     await processEnded(pid!);
@@ -120,7 +111,7 @@ describe("a Session's agent process", () => {
     await main.elapse(IDLE_STOP_MS / 2);
     await main.api.invoke('sessions.setModel', { id, model: 'anthropic/claude-sonnet-5-5' });
     await main.elapse(IDLE_STOP_MS - 1);
-    expect(alive(pid!)).toBe(true);
+    expect(running(pid!)).toBe(true);
 
     await main.elapse(1);
     await processEnded(pid!);
@@ -137,7 +128,7 @@ describe("a Session's agent process", () => {
     await main.elapse(2 * IDLE_STOP_MS);
 
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'working' });
-    expect(alive(agentPids(machine)[0]!)).toBe(true);
+    expect(running(agentPids(machine)[0]!)).toBe(true);
     machine.release('long');
     await waitFor(main.api, 'sessions', session(id, waiting('finished')));
   });
@@ -151,13 +142,13 @@ describe("a Session's agent process", () => {
     const [pid] = agentPids(machine);
 
     await main.elapse(2 * IDLE_STOP_MS);
-    expect(alive(pid!)).toBe(true);
+    expect(running(pid!)).toBe(true);
     const items = await waitFor(main.api, 'transcript', (list) => list.some((i) => i.kind === 'question'), { sessionId: id });
     await main.api.invoke('sessions.answer', { id, itemId: items.find((i) => i.kind === 'question')!.id, answer: { pick: 'this' } });
     await waitFor(main.api, 'sessions', session(id, waiting('finished')));
 
     await main.elapse(IDLE_STOP_MS - 1);
-    expect(alive(pid!)).toBe(true);
+    expect(running(pid!)).toBe(true);
     await main.elapse(1);
     await processEnded(pid!);
   });
