@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import { machineWith, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
 import type { AgentAdapter, AgentEvent, AgentSession, OpenOptions, Steered } from '../../src/main/agents/adapter';
 import type { Session, TranscriptItem } from '../../src/shared/api';
-
-function machineWith(turns: AcpTurn[]): { machine: Machine; checkout: string } {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });
-  return { machine, checkout: machine.gitRepo('billing-api') };
-}
 
 async function withSession(machine: Machine, checkout: string, { prompt = 'First', userDataDir }: { prompt?: string; userDataDir?: string } = {}) {
   const main = await startMain({ machine, userDataDir });
@@ -29,11 +23,13 @@ const prompts = (machine: Machine) =>
 
 describe("a Working Session's queue", () => {
   it('takes messages sent while Working, and sends them one by one as runs settle, staying Working', async () => {
-    const { machine, checkout } = machineWith([
-      { chunks: ['One.'], hold: 'first' },
-      { chunks: ['Two.'], hold: 'second' },
-      { chunks: ['Three.'] },
-    ]);
+    const { machine, checkout } = machineWith({
+      turns: [
+        { chunks: ['One.'], hold: 'first' },
+        { chunks: ['Two.'], hold: 'second' },
+        { chunks: ['Three.'] },
+      ],
+    });
     const { main, id } = await withSession(machine, checkout);
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent'), { sessionId: id });
 
@@ -67,7 +63,7 @@ describe("a Working Session's queue", () => {
   });
 
   it('drops a removed message, which is never sent', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['One.'], hold: 'first' }, { chunks: ['Three.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['One.'], hold: 'first' }, { chunks: ['Three.'] }] });
     const { main, id } = await withSession(machine, checkout);
     await main.api.invoke('sessions.send', { id, prompt: 'Second' });
     await main.api.invoke('sessions.send', { id, prompt: 'Third' });
@@ -83,7 +79,7 @@ describe("a Working Session's queue", () => {
   });
 
   it('sends an edited message as edited, trimmed as a sent one is, where it was in the queue', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['One.'], hold: 'first' }, { chunks: ['Two.'] }, { chunks: ['Three.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['One.'], hold: 'first' }, { chunks: ['Two.'] }, { chunks: ['Three.'] }] });
     const { main, id } = await withSession(machine, checkout);
     await main.api.invoke('sessions.send', { id, prompt: 'Second' });
     await main.api.invoke('sessions.send', { id, prompt: 'Third' });
@@ -98,7 +94,7 @@ describe("a Working Session's queue", () => {
   });
 
   it("won't edit a message no longer queued, nor leave one with nothing to send", async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['One.'], hold: 'first' }, { chunks: ['Two.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['One.'], hold: 'first' }, { chunks: ['Two.'] }] });
     const { main, id } = await withSession(machine, checkout);
     await main.api.invoke('sessions.send', { id, prompt: 'Second' });
     const [second] = (await main.api.invoke('sessions.list')).find((s) => s.id === id)!.queue!;
@@ -111,7 +107,7 @@ describe("a Working Session's queue", () => {
   });
 
   it('Stop interrupts the run without sending the queue, which it keeps: Waiting (stopped)', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Working on it'], hold: 'never' }, { chunks: ['Fresh answer.'] }, { chunks: ['Second answer.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Working on it'], hold: 'never' }, { chunks: ['Fresh answer.'] }, { chunks: ['Second answer.'] }] });
     const { main, id } = await withSession(machine, checkout);
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent'), { sessionId: id });
     await main.api.invoke('sessions.send', { id, prompt: 'Second' });
@@ -156,7 +152,7 @@ describe("a Working Session's queue", () => {
   });
 
   it('Send now interrupts the run and sends that message, the rest staying queued', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Heading the wrong way'], hold: 'never' }, { chunks: ['Redirected.'], hold: 'redirect' }, { chunks: ['Then this.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Heading the wrong way'], hold: 'never' }, { chunks: ['Redirected.'], hold: 'redirect' }, { chunks: ['Then this.'] }] });
     const { main, id } = await withSession(machine, checkout);
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent'), { sessionId: id });
     await main.api.invoke('sessions.send', { id, prompt: 'Later' });
@@ -184,7 +180,7 @@ describe("a Working Session's queue", () => {
   });
 
   it('Send now on a Waiting Session sends the message as its reply', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Working on it'], hold: 'never' }, { chunks: ['Done.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Working on it'], hold: 'never' }, { chunks: ['Done.'] }] });
     const { main, id } = await withSession(machine, checkout);
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent'), { sessionId: id });
     await main.api.invoke('sessions.send', { id, prompt: 'Next' });
@@ -217,7 +213,7 @@ describe("a Working Session's queue", () => {
   });
 
   it('is kept in the database: after a restart, the interrupted Session still has its queue', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Working on it'], hold: 'never' }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Working on it'], hold: 'never' }] });
     const userDataDir = tempDir('loom-queue-');
     const { main, id } = await withSession(machine, checkout, { userDataDir });
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent'), { sessionId: id });
@@ -235,7 +231,7 @@ describe("a Working Session's queue", () => {
   });
 
   it('is kept when the Session is archived, and is there again once it is reopened', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Working on it'], hold: 'never' }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Working on it'], hold: 'never' }] });
     const { main, id } = await withSession(machine, checkout);
     await main.api.invoke('sessions.send', { id, prompt: 'Second' });
 
@@ -252,7 +248,7 @@ describe("a Working Session's queue", () => {
   });
 
   it("can't be steered on OpenCode, whose queued messages are sent with Send now", async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Working on it'], hold: 'never' }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Working on it'], hold: 'never' }] });
     const { main, id } = await withSession(machine, checkout);
     await main.api.invoke('sessions.send', { id, prompt: 'Second' });
     const listed = (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;

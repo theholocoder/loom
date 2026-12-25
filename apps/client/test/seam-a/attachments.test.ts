@@ -4,14 +4,8 @@ import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { Attachments } from '../../src/main/sessions/attachments';
-import { git, ManualClock, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, withProject, type AcpTurn, type Machine } from './harness';
+import { git, machineWith, ManualClock, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, withProject, type AcpTurn, type Machine } from './harness';
 import { MAX_ATTACHMENT_BYTES } from '../../src/shared/api';
-
-function machineWith(turns: AcpTurn[], acp: { images?: boolean } = {}): { machine: Machine; checkout: string } {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns, ...acp } });
-  return { machine, checkout: machine.gitRepo('billing-api') };
-}
 
 const copiesOf = (machine: Machine) =>
   join(machine.home, ...(process.platform === 'win32' ? ['AppData/Local'] : process.platform === 'darwin' ? ['Library/Caches'] : ['.cache']), 'loom/attachments');
@@ -28,7 +22,7 @@ function prompts(machine: Machine): Array<Array<Record<string, unknown>>> {
 
 describe('attachments', () => {
   it('stores a file attached to the first prompt by content hash, and links the agent to a copy in its Environment', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Read it.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Read it.'] }] });
     const userDataDir = tempDir('loom-attachments-');
     const { main, project } = await withProject(machine, checkout, userDataDir);
     const content = 'timeout: 30s\n';
@@ -57,7 +51,7 @@ describe('attachments', () => {
   });
 
   it('sends an image inline to an agent that takes images, naming its copy in the Environment', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['A red dot.'] }], { images: true });
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['A red dot.'] }], images: true });
     const { main, project } = await withProject(machine, checkout);
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 
@@ -78,7 +72,7 @@ describe('attachments', () => {
   });
 
   it('puts each attachment right after its first reference in the prompt, and the rest at the end', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Two errors.'] }], { images: true });
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Two errors.'] }], images: true });
     const { main, project } = await withProject(machine, checkout);
     const first = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1]);
     const second = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 2]);
@@ -105,7 +99,7 @@ describe('attachments', () => {
   });
 
   it('takes a reply that is only an attachment', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Send the log.'] }, { chunks: ['Found it.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Send the log.'] }, { chunks: ['Found it.'] }] });
     const { main, project } = await withProject(machine, checkout);
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'It crashes' });
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
@@ -119,7 +113,7 @@ describe('attachments', () => {
   });
 
   it('keeps the attachments of a queued message, across a restart, and sends them with it', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Working on it.'], hold: 'first' }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Working on it.'], hold: 'first' }] });
     const userDataDir = tempDir('loom-attachments-');
     const { main, project } = await withProject(machine, checkout, userDataDir);
     const first = { name: 'schema.sql', mimeType: 'application/octet-stream', size: 9, hash: sha256('create;\n\n') };
@@ -148,7 +142,7 @@ describe('attachments', () => {
   });
 
   it("keeps nothing of a reply's attachments when the Session can't take it", async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Done.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Done.'] }] });
     const userDataDir = tempDir('loom-attachments-');
     const { main, project } = await withProject(machine, checkout, userDataDir);
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Hi' });
@@ -178,7 +172,7 @@ describe('attachments', () => {
   });
 
   it('links the agent to a big image rather than sending it inline, so a provider never refuses it', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Big.'] }], { images: true });
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Big.'] }], images: true });
     const { main, project } = await withProject(machine, checkout);
     const image = new Uint8Array(4 * 1024 * 1024).map((_, i) => i % 251);
 
@@ -191,7 +185,7 @@ describe('attachments', () => {
   });
 
   it('attaches a file by its path, copying it without the renderer reading it', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Read it.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Read it.'] }] });
     const userDataDir = tempDir('loom-attachments-');
     const { main, project } = await withProject(machine, checkout, userDataDir);
     const original = join(tempDir('loom-picked-'), 'dump.sql');
@@ -210,7 +204,7 @@ describe('attachments', () => {
   });
 
   it('removes the copies in the Environment with the Session', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Read it.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Read it.'] }] });
     const { main, project } = await withProject(machine, checkout);
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Look', attachments: [{ name: 'a.txt', data: bytes('a') }] });
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
@@ -224,7 +218,7 @@ describe('attachments', () => {
   });
 
   it("gives back an attachment's content, to preview it", async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['A red dot.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['A red dot.'] }] });
     const { main, project } = await withProject(machine, checkout);
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
     const { id } = await main.api.invoke('sessions.create', {
@@ -244,7 +238,7 @@ describe('attachments', () => {
   });
 
   it('turns down what it cannot attach', async () => {
-    const { machine, checkout } = machineWith([]);
+    const { machine, checkout } = machineWith({ turns: [] });
     const { main, project } = await withProject(machine, checkout);
     const create = (attachments: unknown) =>
       main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Look', attachments: attachments as never });
@@ -347,7 +341,7 @@ describe('an upload', () => {
 
 describe('@-mentions', () => {
   it("lists the working copy's tracked and untracked files, leaving out what git ignores", async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Done.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Done.'] }] });
     mkdirSync(join(checkout, 'src'));
     machine.commit(checkout, 'src/billing.ts', 'export {};\n');
     machine.commit(checkout, '.gitignore', 'dist/\n');
@@ -367,7 +361,7 @@ describe('@-mentions', () => {
   });
 
   it('lists the files git has on a branch, for a new worktree starting from it', async () => {
-    const { machine, checkout } = machineWith([]);
+    const { machine, checkout } = machineWith({ turns: [] });
     machine.commit(checkout, 'README.md', 'hi\n');
     git(checkout, 'switch', '--quiet', '-c', 'spike');
     machine.commit(checkout, 'spike.ts', 'export {};\n');

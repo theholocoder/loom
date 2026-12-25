@@ -4,7 +4,7 @@
 // here are as recorded from it). A Session is Working while any of them
 // runs, and they are kept, transcripts and all, with the Session.
 import { describe, expect, it } from 'vitest';
-import { appVersion, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, waiting, type AcpTurn, type MainHarness, type OpencodeScript } from './harness';
+import { appVersion, machineWith, ready, session, startMain, tempDir, tempMachine, waitFor, waiting, type AcpTurn, type MainHarness, type OpencodeScript } from './harness';
 import type { Subagent, TranscriptItem } from '../../src/shared/api';
 import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
 import { AcpAdapter, BACKGROUND_RUN_QUIET_MS } from '../../src/main/agents/acp-adapter';
@@ -41,14 +41,8 @@ function startsSubagent(callId: string, child: string, input: Record<string, unk
 
 const EXPLORE = { agent: 'explore', description: 'Explore auth', prompt: 'Find where sessions are checked.' };
 
-function machineWith(acp: OpencodeScript['acp']) {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.4.2', integrations: signedIn, models, acp });
-  return { machine, checkout: machine.gitRepo('billing-api') };
-}
-
 async function started(acp: OpencodeScript['acp'], { userDataDir, notify = true, adapter }: { userDataDir?: string; notify?: boolean; adapter?: AgentAdapter } = {}) {
-  const { machine, checkout } = machineWith(acp);
+  const { machine, checkout } = machineWith(acp, { version: 'opencode v2.4.2', models });
   const main = await startMain({ machine, userDataDir, adapter });
   await waitFor(main.api, 'environments', ready);
   if (notify) await main.api.invoke('settings.set', { notifications: { finished: true } });

@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { approvals, session, signedIn, started, tempDir, tempMachine, until, waitFor, waitingOn, type AcpTurn, type Machine, type PermissionToolCall } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
 
-type Approval = Extract<TranscriptItem, { kind: 'approval' }>;
-
 function shell(command: string, cwd: string, toolCallId = 'call_sh'): { permission: PermissionToolCall } {
   return { permission: { toolCallId, name: 'shell', title: command, kind: 'execute', locations: [{ path: cwd }], rawInput: { command, cwd } } };
 }

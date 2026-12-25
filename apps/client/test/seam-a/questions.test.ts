@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { session, signedIn, started, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import { machineWith, session, signedIn, started, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
 import type { QuestionField, TranscriptItem } from '../../src/shared/api';
-
-function machineWith(turns: AcpTurn[]): { machine: Machine; checkout: string } {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });
-  return { machine, checkout: machine.gitRepo('billing-api') };
-}
 
 const asking = (id: number) => session(id, (s) => s.status === 'waiting' && s.waitingReason === 'question');
 const finished = (id: number) => session(id, (s) => s.status === 'waiting' && s.waitingReason === 'finished');
@@ -33,7 +27,7 @@ const colorFields: QuestionField[] = [
 ];
 
 async function askedSession(turns: AcpTurn[], userDataDir?: string) {
-  const { machine, checkout } = machineWith(turns);
+  const { machine, checkout } = machineWith({ turns });
   const main = await started(machine, userDataDir);
   const project = await main.api.invoke('projects.link', { path: checkout });
   const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Add a button' });

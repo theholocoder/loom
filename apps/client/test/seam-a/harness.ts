@@ -73,7 +73,7 @@ export class ManualClock implements Clock {
 
 export * from './machine';
 export * from './wrapper';
-import { Machine, removeTemplates, type EditorInvocation } from './machine';
+import { Machine, removeTemplates, type EditorInvocation, type OpencodeScript } from './machine';
 
 afterAll(removeTemplates);
 
@@ -364,6 +364,12 @@ export function eventually<T>(check: () => T | undefined): Promise<T> {
 }
 
 export const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
+
+export function machineWith(acp: OpencodeScript['acp'], overrides: Partial<OpencodeScript> = {}): { machine: Machine; checkout: string } {
+  const machine = tempMachine();
+  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp, ...overrides });
+  return { machine, checkout: machine.gitRepo('billing-api') };
+}
 
 export const native = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native');
 

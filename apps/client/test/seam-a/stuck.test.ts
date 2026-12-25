@@ -1,16 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, waiting, type Machine, type OpencodeScript } from './harness';
+import { machineWith, ready, session, startMain, tempDir, waitFor, waiting, type OpencodeScript } from './harness';
 import type { AgentRun, Session } from '../../src/shared/api';
 import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
 
 const models = [{ providerID: 'opencode', id: 'pulse-free', name: 'Pulse Free' }];
 const MINUTE = 60_000;
-
-function machineWith(acp: OpencodeScript['acp']): { machine: Machine; checkout: string } {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, models, acp });
-  return { machine, checkout: machine.gitRepo('billing-api') };
-}
 
 const working = (s: Session) => s.status === 'working';
 
@@ -27,7 +21,7 @@ async function running(
   acp: OpencodeScript['acp'],
   { started = working, userDataDir, stuckAfterMinutes }: { started?: (s: Session) => boolean; userDataDir?: string; stuckAfterMinutes?: number } = {},
 ) {
-  const { machine, checkout } = machineWith(acp);
+  const { machine, checkout } = machineWith(acp, { models });
   const main = await startMain({ machine, userDataDir });
   await waitFor(main.api, 'environments', ready);
   if (stuckAfterMinutes !== undefined) await main.api.invoke('settings.set', { stuckAfterMinutes: stuckAfterMinutes });

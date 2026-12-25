@@ -1,19 +1,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { processEnded, ready, session, signedIn, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
+import { machineWith, processEnded, ready, session, startMain, tempDir, until, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
 import type { Session, TranscriptItem, UserCommandItem } from '../../src/shared/api';
-
-function machineWith(turns: AcpTurn[] = []): { machine: Machine; checkout: string } {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });
-  return { machine, checkout: machine.gitRepo('billing-api') };
-}
 
 const isWaiting = (s: Session) => s.status === 'waiting';
 
 async function start(turns: AcpTurn[] = [{ chunks: ['One.'] }], { settled = true, userDataDir }: { settled?: boolean; userDataDir?: string } = {}) {
-  const { machine, checkout } = machineWith(turns);
+  const { machine, checkout } = machineWith({ turns });
   const main = await startMain({ machine, userDataDir });
   await waitFor(main.api, 'environments', ready);
   const project = await main.api.invoke('projects.link', { path: checkout });
