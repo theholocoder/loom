@@ -9,20 +9,11 @@ import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { recordScrollsIntoView } from './scrolling';
 import { typeIn } from './prompt';
-import { billingApi, finishedSession } from './fixtures';
+import { billingApi, finishedSession, conversationOf } from './fixtures';
+import { conversationRenders } from './counting-message-times';
 
 const markdownRenders = vi.hoisted(() => ({ count: 0 }));
-const conversationRenders = vi.hoisted(() => ({ count: 0 }));
-vi.mock('../../src/renderer/MessageTimes', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/renderer/MessageTimes')>();
-  return {
-    ...actual,
-    withDays: (...args: Parameters<typeof actual.withDays>) => {
-      conversationRenders.count++;
-      return actual.withDays(...args);
-    },
-  };
-});
+vi.mock('../../src/renderer/MessageTimes', async (importOriginal) => (await import('./counting-message-times')).countingMessageTimes(importOriginal));
 vi.mock('react-markdown', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-markdown')>();
   const Counted = (props: ComponentProps<typeof actual.default>) => {
@@ -37,13 +28,6 @@ beforeEach(() => {
   scrolled = recordScrollsIntoView();
 });
 afterEach(cleanup);
-
-function conversationOf(turns: number): TranscriptItem[] {
-  return Array.from({ length: turns }, (_, n): TranscriptItem[] => [
-    { kind: 'user', id: 2 * n, text: `Question ${n}` },
-    { kind: 'agent', id: 2 * n + 1, text: `Answer ${n}`, streaming: false },
-  ]).flat();
-}
 
 type Handlers = NonNullable<ConstructorParameters<typeof FakeMain>[1]>;
 

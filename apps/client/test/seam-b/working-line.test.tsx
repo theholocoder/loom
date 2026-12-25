@@ -6,18 +6,9 @@ import type { AgentRun, EnvironmentStatus, Session, TranscriptItem } from '../..
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
 import { billingApi, workingSession } from './fixtures';
+import { conversationRenders } from './counting-message-times';
 
-const conversationRenders = vi.hoisted(() => ({ count: 0 }));
-vi.mock('../../src/renderer/MessageTimes', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/renderer/MessageTimes')>();
-  return {
-    ...actual,
-    withDays: (...args: Parameters<typeof actual.withDays>) => {
-      conversationRenders.count++;
-      return actual.withDays(...args);
-    },
-  };
-});
+vi.mock('../../src/renderer/MessageTimes', async (importOriginal) => (await import('./counting-message-times')).countingMessageTimes(importOriginal));
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;

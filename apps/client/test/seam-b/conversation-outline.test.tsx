@@ -8,20 +8,13 @@ import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { fakeScrolling, recordScrollsIntoView, type FakeScrolling } from './scrolling';
-import { billingApi, finishedSession } from './fixtures';
+import { billingApi, finishedSession, conversationOf } from './fixtures';
 
 let scrolled: Element[] = [];
 beforeEach(() => {
   scrolled = recordScrollsIntoView();
 });
 afterEach(cleanup);
-
-function conversationOf(turns: number): TranscriptItem[] {
-  return Array.from({ length: turns }, (_, n): TranscriptItem[] => [
-    { kind: 'user', id: 2 * n, text: `Question ${n}` },
-    { kind: 'agent', id: 2 * n + 1, text: `Answer ${n}`, streaming: false },
-  ]).flat();
-}
 
 function openSession(transcript: TranscriptItem[]) {
   const main = new FakeMain({ projects: [billingApi], sessions: [finishedSession], settings: DEFAULT_SETTINGS });

@@ -1,4 +1,4 @@
-import type { Project, Session } from '../../src/shared/api';
+import type { Project, Session, TranscriptItem } from '../../src/shared/api';
 
 export const billingApi: Project = {
   id: 1,
@@ -103,4 +103,11 @@ export function sessionAnHourOld(change: Partial<Session> = {}): Session {
     updatedAt: NOW - 60_000,
     ...change,
   };
+}
+
+export function conversationOf(turns: number): TranscriptItem[] {
+  return Array.from({ length: turns }, (_, n): TranscriptItem[] => [
+    { kind: 'user', id: 2 * n, text: `Question ${n}` },
+    { kind: 'agent', id: 2 * n + 1, text: `Answer ${n}`, streaming: false },
+  ]).flat();
 }
