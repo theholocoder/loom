@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { EnvironmentStatus, Session } from '../../src/shared/api';
-import { startMain, tempMachine, waitFor, type AcpTurn } from './harness';
+import type { Session } from '../../src/shared/api';
+import { claudeReady, startMain, tempMachine, waitFor, type AcpTurn } from './harness';
 
 const windows = process.platform === 'win32';
 const NOW = Date.UTC(2026, 11, 4, 14, 10);
 const FIVE_HOUR_RESET = Date.UTC(2026, 11, 4, 16, 25) / 1000;
 const WEEKLY_RESET = Date.UTC(2026, 11, 7, 8, 0) / 1000;
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === 'Claude Code')?.state === 'ready';
 const finished = (id: number) => (sessions: Session[]) => sessions.some((s) => s.id === id && s.status === 'waiting');
 
 const rateLimited = (rateLimit: unknown) => ({ update: { sessionUpdate: 'usage_update', used: 30000, size: 200000, _meta: { '_claude/rateLimit': rateLimit } } });
@@ -17,7 +16,7 @@ async function withClaudeCode(turns: AcpTurn[]) {
   machine.installClaude({ version: '2.1.332', signedIn: true, acp: { turns } });
   const checkout = machine.gitRepo('billing-api');
   const main = await startMain({ machine, now: NOW });
-  await waitFor(main.api, 'environments', ready);
+  await waitFor(main.api, 'environments', claudeReady);
   const project = await main.api.invoke('projects.link', { path: checkout });
   const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Fix the total' });
   await waitFor(main.api, 'sessions', finished(id));

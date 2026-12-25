@@ -4,15 +4,13 @@ import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../../src/main/storage/database';
 import { migrations } from '../../src/main/storage/migrations';
-import type { EnvironmentStatus } from '../../src/shared/api';
-import { signedIn, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
+import { agentReady, claudeReady, signedIn, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
 import type { ClaudeScript } from './machine';
 import { claudeProjects } from './stand-ins/claude-transcripts.mjs';
 
 const windows = process.platform === 'win32';
 const DAY_MS = 24 * 60 * 60_000;
 
-const ready = (name: string) => (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === name)?.state === 'ready';
 const MODELS = [
   { value: 'default', name: 'Default (recommended)', id: 'claude-sonnet-5-5' },
   { value: 'haiku', name: 'Haiku', id: 'claude-haiku-5-5' },
@@ -26,7 +24,7 @@ function claudeMachine(turns: AcpTurn[] = [], billing?: ClaudeScript['billing'])
 
 async function start(machine: Machine, checkout: string, options: { userDataDir?: string } = {}) {
   const main = await startMain({ readUsage: true, machine, now: Date.now(), ...options });
-  await waitFor(main.api, 'environments', ready('Claude Code'));
+  await waitFor(main.api, 'environments', claudeReady);
   const project = await main.api.invoke('projects.link', { path: checkout });
   return { main, project };
 }
@@ -133,7 +131,7 @@ describe.skipIf(windows)("usage from Claude Code's transcripts", () => {
     machine.useClaudeCodeOutsideLoom('mine', { inputTokens: 100, outputTokens: 10 }, 'claude-sonnet-5-5', { directory: checkout });
     await main.close();
     const later = await startMain({ readUsage: true, machine, userDataDir, now: Date.now() });
-    await waitFor(later.api, 'environments', ready('Claude Code'));
+    await waitFor(later.api, 'environments', claudeReady);
 
     expect((await settled(later, 90)).tokens).toBe(9900 + 3421 + 110);
   });
@@ -156,7 +154,7 @@ describe.skipIf(windows)('the same model through both agents', () => {
     machine.useClaudeCodeOutsideLoom('mine', { inputTokens: 300, outputTokens: 30 }, 'claude-sonnet-5-5', { at: now - DAY_MS });
     machine.useClaudeCodeOutsideLoom('dated', { inputTokens: 50, outputTokens: 5 }, 'claude-sonnet-5-5-20261101', { at: now - DAY_MS });
     const main = await startMain({ readUsage: true, machine, now });
-    await waitFor(main.api, 'environments', (envs) => ready('OpenCode')(envs) && ready('Claude Code')(envs));
+    await waitFor(main.api, 'environments', (envs) => agentReady('OpenCode')(envs) && claudeReady(envs));
     await main.api.invoke('projects.link', { path: checkout });
 
     const dashboard = await settled(main);
@@ -269,14 +267,14 @@ describe.skipIf(windows)('pricing what Claude Code reports no cost for', () => {
     machine.useClaudeCodeOutsideLoom('before', { inputTokens: 2000, outputTokens: 0 }, 'claude-sonnet-5-5', { at: now - 2 * DAY_MS, directory: checkout });
     const userDataDir = tempDir('loom-claude-billing-');
     const first = await startMain({ readUsage: true, machine, userDataDir, now: now - 3 * DAY_MS });
-    await waitFor(first.api, 'environments', ready('Claude Code'));
+    await waitFor(first.api, 'environments', claudeReady);
     await settled(first);
     await first.close();
 
     machine.installClaude({ version: '2.1.332', signedIn: true, billing: { subscriptionType: 'pro' }, acp: { models: MODELS } });
     machine.useClaudeCodeOutsideLoom('after', { inputTokens: 4000, outputTokens: 0 }, 'claude-sonnet-5-5', { at: now, directory: checkout });
     const later = await startMain({ readUsage: true, machine, userDataDir, now });
-    await waitFor(later.api, 'environments', ready('Claude Code'));
+    await waitFor(later.api, 'environments', claudeReady);
 
     const dashboard = await settled(later);
 

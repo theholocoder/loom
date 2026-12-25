@@ -4,9 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../../src/main/storage/database';
 import { migrations } from '../../src/main/storage/migrations';
 import { DEFAULT_SESSION_PANELS, PANEL_MAX_SIZE, sameLayout, sameSessionPanels, type LayoutSettings, type SessionPanels } from '../../src/shared/panels';
-import type { EnvironmentStatus, Session } from '../../src/shared/api';
+import type { Session } from '../../src/shared/api';
 import { DEFAULT_INBOX, INBOX_WIDTH } from '../../src/shared/window';
-import { signedIn, startMain, tempDir, tempMachine, waitFor } from './harness';
+import { ready, signedIn, startMain, tempDir, tempMachine, waitFor } from './harness';
 
 const PANELS_MIGRATION = 18;
 
@@ -197,7 +197,7 @@ describe("each Session's Panels, as main serves them", () => {
     machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done'] }] } });
     const checkout = machine.gitRepo('billing-api');
     const main = await startMain({ machine });
-    await waitFor(main.api, 'environments', (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true);
+    await waitFor(main.api, 'environments', ready);
     const project = await main.api.invoke('projects.link', { path: checkout });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix it' });
     await waitFor(main.api, 'sessions', (list: Session[]) => list.some((s) => s.id === id && s.status === 'waiting'));

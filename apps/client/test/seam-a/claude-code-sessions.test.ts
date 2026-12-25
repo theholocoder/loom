@@ -2,12 +2,10 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
-import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
-import { eventually, processEnded, session, startMain, tempMachine, until, waitFor, type ClaudeScript, type Machine } from './harness';
+import type { Session, TranscriptItem } from '../../src/shared/api';
+import { claudeReady, eventually, processEnded, session, startMain, tempMachine, until, waitFor, type ClaudeScript, type Machine } from './harness';
 
 const windows = process.platform === 'win32';
-
-const claudeReady = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === 'Claude Code')?.state === 'ready';
 
 const MODELS = [
   { value: 'default', name: 'Default (recommended)', efforts: ['low', 'medium', 'high'] },

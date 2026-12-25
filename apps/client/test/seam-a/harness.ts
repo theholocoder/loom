@@ -367,4 +367,8 @@ export const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ t
 
 export const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 
+export const agentReady = (name: string) => (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === name)?.state === 'ready';
+
+export const claudeReady = agentReady('Claude Code');
+
 export const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => sessions.some((s) => s.id === id && check(s));

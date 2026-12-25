@@ -1,9 +1,9 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { EnvironmentStatus, Session } from '../../src/shared/api';
+import type { Session } from '../../src/shared/api';
 import { LIMITS_POLL_MS } from '../../src/main/usage/limits-poll';
-import { startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type MainHarness } from './harness';
+import { claudeReady, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type MainHarness } from './harness';
 
 const windows = process.platform === 'win32';
 const MINUTE = 60_000;
@@ -11,7 +11,6 @@ const NOW = Date.UTC(2026, 11, 4, 14, 10);
 const FIVE_HOUR_RESET = '2026-12-04T16:25:00+00:00';
 const WEEKLY_RESET = '2026-12-07T08:00:00+00:00';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === 'Claude Code')?.state === 'ready';
 const finished = (id: number) => (sessions: Session[]) => sessions.some((s) => s.id === id && s.status === 'waiting');
 
 const servers: Server[] = [];
@@ -58,7 +57,7 @@ async function withClaudeCode(billing: { subscriptionType?: string }, turns: Acp
   const checkout = machine.gitRepo('billing-api');
   const userDataDir = tempDir('loom-limits-poll-');
   const first = await startMain({ readUsage: true, machine, userDataDir, now: NOW });
-  await waitFor(first.api, 'environments', ready);
+  await waitFor(first.api, 'environments', claudeReady);
   const project = await first.api.invoke('projects.link', { path: checkout });
   const { id } = await first.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Fix the total' });
   await waitFor(first.api, 'sessions', finished(id));
@@ -66,7 +65,7 @@ async function withClaudeCode(billing: { subscriptionType?: string }, turns: Acp
   endpoint.asked = 0;
   const start = (now: number) => startMain({ readUsage: true, machine, userDataDir, now });
   const main = await start(NOW);
-  await waitFor(main.api, 'environments', ready);
+  await waitFor(main.api, 'environments', claudeReady);
   const restart = async (running: MainHarness) => {
     await running.close();
     return start(running.clock.now() + MINUTE);
@@ -129,7 +128,7 @@ describe.skipIf(windows)("Claude Code's subscription limits, asked every ten min
     endpoint.asked = 0;
     const restarted = await restart(main);
     expect(await waitFor(restarted.api, 'subscriptionLimits', () => true)).toEqual(known);
-    await waitFor(restarted.api, 'environments', ready);
+    await waitFor(restarted.api, 'environments', claudeReady);
     await until(() => endpoint.asked > 0);
     expect(await waitFor(restarted.api, 'subscriptionLimits', () => true)).toEqual(known);
 
@@ -146,7 +145,7 @@ describe.skipIf(windows)("Claude Code's subscription limits, asked every ten min
     await elapsePolls(main, 20);
     expect(await waitFor(main.api, 'subscriptionLimits', () => true)).toEqual(reported);
     const restarted = await restart(main);
-    await waitFor(restarted.api, 'environments', ready);
+    await waitFor(restarted.api, 'environments', claudeReady);
     await elapsePolls(restarted, 20);
     expect(await waitFor(restarted.api, 'subscriptionLimits', () => true)).toEqual(reported);
   });
@@ -227,7 +226,7 @@ describe.skipIf(windows)("Claude Code's subscription limits, refused with a 429"
     await exited;
     await waitFor(main.api, 'environments', (envs) => envs.find((e) => e.id === 'native')?.state !== 'connected');
     main.clock.advance(1_000);
-    await waitFor(main.api, 'environments', ready);
+    await waitFor(main.api, 'environments', claudeReady);
     await main.elapse(1_000);
     expect(endpoint.asked).toBe(0);
   });

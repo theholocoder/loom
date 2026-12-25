@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
-import { signedIn, startMain, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import type { Session, TranscriptItem } from '../../src/shared/api';
+import { agentReady, signedIn, startMain, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
 
 const windows = process.platform === 'win32';
-
-const agentReady = (name: string) => (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === name)?.state === 'ready';
 
 const finished = (id: number) => (sessions: Session[]) => sessions.some((s) => s.id === id && s.status === 'waiting' && s.waitingReason === 'finished');
 const compactions = (items: TranscriptItem[]) => items.filter((i): i is Extract<TranscriptItem, { kind: 'compaction' }> => i.kind === 'compaction');

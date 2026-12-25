@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
-import type { ApprovalCategory, ApprovalPolicy, EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
-import { processEnded, session, startMain, tempMachine, waitFor, type AcpTurn, type ClaudeScript, type ClaudeToolUse } from './harness';
+import type { ApprovalCategory, ApprovalPolicy, Session, TranscriptItem } from '../../src/shared/api';
+import { claudeReady, processEnded, session, startMain, tempMachine, waitFor, type AcpTurn, type ClaudeScript, type ClaudeToolUse } from './harness';
 
 const windows = process.platform === 'win32';
 
-const claudeReady = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === 'Claude Code')?.state === 'ready';
 const waitingOn = (id: number, reason: Session['waitingReason']) => session(id, (s) => s.status === 'waiting' && s.waitingReason === reason);
 type Approval = Extract<TranscriptItem, { kind: 'approval' }>;
 const approvals = (items: TranscriptItem[]) => items.filter((i): i is Approval => i.kind === 'approval');
