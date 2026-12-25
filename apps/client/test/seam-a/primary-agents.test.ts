@@ -11,7 +11,8 @@ const session = (id: number, check: (s: Session) => boolean) => (sessions: Sessi
 };
 const finished = (s: Session) => s.status === 'waiting' && s.waitingReason === 'finished';
 
-async function started(machine: Machine, checkout: string, userDataDir = tempDir('loom-primary-agents-')) {
+async function started(machine: Machine, checkout: string) {
+  const userDataDir = tempDir('loom-primary-agents-');
   const main = await startMain({ machine, userDataDir });
   await waitFor(main.api, 'environments', ready);
   const project = await main.api.invoke('projects.link', { path: checkout });

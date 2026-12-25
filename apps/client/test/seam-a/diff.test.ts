@@ -83,7 +83,6 @@ describe("a Session's diff", () => {
       ['new file.txt', 'untracked'],
     ]);
 
-    const byPath = (s: DiffSummary, p: string) => (s.available ? s.files.find((f) => f.path === p)! : undefined!);
     const app = await main.api.invoke('sessions.diffFile', { id, path: 'app.js' });
     expect(app?.text).toContain('-two\n+2\n');
     expect(app?.text).toContain('+four\n');

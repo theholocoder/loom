@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { processEnded, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine, type OpencodeScript } from './harness';
+import { processEnded, startMain, tempDir, tempMachine, waitFor, type Machine, type OpencodeScript } from './harness';
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
 import { CONTINUE_PROMPT, IDLE_STOP_MS } from '../../src/main/sessions/sessions';
 

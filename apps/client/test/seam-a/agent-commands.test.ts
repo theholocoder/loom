@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { startMain, tempMachine, waitFor, type Machine, type OpencodeScript } from './harness';
-import type { EnvironmentStatus, Session } from '../../src/shared/api';
+import type { EnvironmentStatus } from '../../src/shared/api';
 
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
@@ -152,11 +152,6 @@ describe('the Subagents a message can mention', () => {
     expect(await main.api.invoke('projects.models', { id: project.id })).toHaveLength(1);
   });
 });
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
 
 describe("without Claude Code installed", () => {
   it("lists OpenCode's Subagents, and only fails to list Claude Code's", async () => {

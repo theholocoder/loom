@@ -33,7 +33,7 @@ function readSessions() {
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
 }
 
-function recordUsage(id, { parentID, model, tokens, cost, at }) {
+function recordUsage(id, { parentID, model, tokens, cost }) {
   const sessions = readSessions();
   const was = sessions[id] ?? { id, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, cost: 0, steps: [] };
   const step = {
@@ -44,7 +44,6 @@ function recordUsage(id, { parentID, model, tokens, cost, at }) {
   };
   const t = was.tokens;
   const now = Math.max(Date.now(), (was.time?.updated ?? 0) + 1);
-  const completed = at ?? now;
   const stepCost = cost !== undefined ? Math.max(0, cost - was.cost) : 0;
   sessions[id] = {
     ...was,
@@ -52,8 +51,8 @@ function recordUsage(id, { parentID, model, tokens, cost, at }) {
     ...(model ? { model } : {}),
     tokens: { input: t.input + step.input, output: t.output + step.output, reasoning: t.reasoning + step.reasoning, cache: { read: t.cache.read + step.cache.read, write: t.cache.write + step.cache.write } },
     ...(cost !== undefined ? { cost } : {}),
-    time: { updated: Math.max(now, completed) },
-    steps: [...was.steps, { id: `msg_${String(completed).padStart(15, '0')}_${was.steps.length}`, type: 'assistant', time: { created: completed - 1, completed }, ...(model ? { model } : {}), tokens: step, cost: stepCost }],
+    time: { updated: now },
+    steps: [...was.steps, { id: `msg_${String(now).padStart(15, '0')}_${was.steps.length}`, type: 'assistant', time: { created: now - 1, completed: now }, ...(model ? { model } : {}), tokens: step, cost: stepCost }],
   };
   const file = `${scriptPath}.sessions.json`;
   const written = `${file}.${process.pid}`;

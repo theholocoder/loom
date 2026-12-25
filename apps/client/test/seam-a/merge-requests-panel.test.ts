@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { eventually, git, waitFor } from './harness';
+import { git, waitFor } from './harness';
 import type { ApprovalNeed, TranscriptItem } from '../../src/shared/api';
 import { GITHUB, GITLAB, pr, mr, machineOn, withSession, session, type MergeRequests } from './merge-requests';
 

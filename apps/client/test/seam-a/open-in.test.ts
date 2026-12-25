@@ -5,12 +5,12 @@ import type { EnvironmentStatus, Session } from '../../src/shared/api';
 const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
-async function withSession(userDataDir?: string) {
+async function withSession() {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done'] }] } });
   machine.installEditor('my-editor');
   const checkout = machine.gitRepo('billing-api');
-  const main = await startMain({ machine, userDataDir });
+  const main = await startMain({ machine });
   await waitFor(main.api, 'environments', ready);
   const project = await main.api.invoke('projects.link', { path: checkout });
   const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix it' });

@@ -22,7 +22,6 @@ const session = (id: number, check: (s: Session) => boolean) => (sessions: Sessi
   return !!found && check(found);
 };
 const waiting = (reason: string) => (s: Session) => s.status === 'waiting' && s.waitingReason === reason;
-const working = (s: Session) => s.status === 'working';
 
 function childUpdate(child: string, what: Record<string, unknown>, { parent = '$ROOT', depth = 1, title = 'Explore auth' } = {}): Chunk {
   return { notify: { method: 'opencode/session/child_update', params: { rootSessionId: '$ROOT', childSessionId: child, parentSessionId: parent, depth, title, ...what } } };

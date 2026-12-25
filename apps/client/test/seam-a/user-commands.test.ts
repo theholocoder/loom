@@ -18,7 +18,6 @@ const session = (id: number, check: (s: Session) => boolean) => (sessions: Sessi
   return !!found && check(found);
 };
 const isWaiting = (s: Session) => s.status === 'waiting';
-const isWorking = (s: Session) => s.status === 'working';
 
 async function start(turns: AcpTurn[] = [{ chunks: ['One.'] }], { settled = true, userDataDir }: { settled?: boolean; userDataDir?: string } = {}) {
   const { machine, checkout } = machineWith(turns);
