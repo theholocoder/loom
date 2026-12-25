@@ -1,9 +1,8 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { afterEach, describe, expect, it } from 'vitest';
-import { startMain, waitFor } from './harness';
+import { describe, expect, it } from 'vitest';
+import { startMain, tempDir, waitFor } from './harness';
 import { openDatabase } from '../../src/main/storage/database';
 import { migrations, type Migration } from '../../src/main/storage/migrations';
 
@@ -20,19 +19,9 @@ function inspect(userDataDir: string) {
   }
 }
 
-const dirs: string[] = [];
-afterEach(() => {
-  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
-});
-function tempUserData() {
-  const dir = mkdtempSync(join(tmpdir(), 'loom-storage-'));
-  dirs.push(dir);
-  return dir;
-}
-
 describe('the local database', () => {
   it('is created in userData in WAL mode and migrated to the current schema', async () => {
-    const userDataDir = tempUserData();
+    const userDataDir = tempDir('loom-storage-');
 
     const main = await startMain({ userDataDir });
     await main.close();
@@ -42,7 +31,7 @@ describe('the local database', () => {
   });
 
   it('keeps its data and schema version when main starts again', async () => {
-    const userDataDir = tempUserData();
+    const userDataDir = tempDir('loom-storage-');
     await (await startMain({ userDataDir })).close();
     const db = new Database(join(userDataDir, 'loom.db'));
     db.prepare("insert into settings (key, value) values ('marker', '\"kept\"')").run();
@@ -57,7 +46,7 @@ describe('the local database', () => {
   });
 
   it('takes no snapshot when it is created or already current', async () => {
-    const userDataDir = tempUserData();
+    const userDataDir = tempDir('loom-storage-');
     await (await startMain({ userDataDir })).close();
     await (await startMain({ userDataDir })).close();
 
@@ -67,7 +56,7 @@ describe('the local database', () => {
 
 describe('snapshots', () => {
   it('are taken with VACUUM INTO before a pending migration, named with the version they were taken at', async () => {
-    const userDataDir = tempUserData();
+    const userDataDir = tempDir('loom-storage-');
     const from = migrations.length - 1;
     await (await openDatabase(userDataDir, { migrations: migrations.slice(0, from) })).destroy();
     const db = new Database(join(userDataDir, 'loom.db'));
@@ -87,7 +76,7 @@ describe('snapshots', () => {
   });
 
   it('keeps only the last three', async () => {
-    const userDataDir = tempUserData();
+    const userDataDir = tempDir('loom-storage-');
     const list: Migration[] = [];
     let now = Date.parse('2026-01-01T00:00:00Z');
     for (let i = 0; i < 5; i++) {
@@ -101,7 +90,7 @@ describe('snapshots', () => {
 
 describe('a schema newer than the Client knows', () => {
   it('refuses to start, naming both versions and the snapshots, and leaves the file untouched', async () => {
-    const userDataDir = tempUserData();
+    const userDataDir = tempDir('loom-storage-');
     await (await startMain({ userDataDir })).close();
     const newer = migrations.length + 1;
     const db = new Database(join(userDataDir, 'loom.db'));
@@ -129,7 +118,7 @@ describe('a damaged database', () => {
   }
 
   it('is reported to the renderer with its path and the snapshots, and is not repaired', async () => {
-    const userDataDir = tempUserData();
+    const userDataDir = tempDir('loom-storage-');
     await damagedWithSnapshot(userDataDir);
     const damagedBytes = readFileSync(join(userDataDir, 'loom.db'));
 
@@ -147,7 +136,7 @@ describe('a damaged database', () => {
   });
 
   it('restores the latest snapshot, moving the damaged file aside, then starts', async () => {
-    const userDataDir = tempUserData();
+    const userDataDir = tempDir('loom-storage-');
     await damagedWithSnapshot(userDataDir);
     const damagedBytes = readFileSync(join(userDataDir, 'loom.db'));
     const main = await startMain({ userDataDir });
@@ -167,7 +156,7 @@ describe('a damaged database', () => {
   });
 
   it('with no snapshot, reports none and cannot be restored', async () => {
-    const userDataDir = tempUserData();
+    const userDataDir = tempDir('loom-storage-');
     writeFileSync(join(userDataDir, 'loom.db'), 'this is not a database, just some text that is long enough to fill a header');
 
     const main = await startMain({ userDataDir });

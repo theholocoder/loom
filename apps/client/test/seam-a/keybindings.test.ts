@@ -1,24 +1,12 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { bindingsOf, DEFAULT_KEYBINDINGS, SHORTCUTS } from '../../src/shared/shortcuts';
-import { startMain, waitFor } from './harness';
-
-const dirs: string[] = [];
-afterEach(() => {
-  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
-});
-function tempUserData() {
-  const dir = mkdtempSync(join(tmpdir(), 'loom-keybindings-'));
-  dirs.push(dir);
-  return dir;
-}
+import { startMain, tempDir, waitFor } from './harness';
 
 describe('keybindings', () => {
   it("are Loom's own until remapped, and a remap is kept", async () => {
-    const userDataDir = tempUserData();
+    const userDataDir = tempDir('loom-keybindings-');
     const main = await startMain({ userDataDir });
     const settings = await waitFor(main.api, 'settings', () => true);
     expect(settings.keybindings).toEqual(DEFAULT_KEYBINDINGS);
@@ -41,7 +29,7 @@ describe('keybindings', () => {
   });
 
   it('take a shortcut set from the action that had it, which is left with none', async () => {
-    const main = await startMain({ userDataDir: tempUserData() });
+    const main = await startMain({ userDataDir: tempDir('loom-keybindings-') });
 
     const settings = await main.api.invoke('settings.setKeybinding', { name: 'archive', shortcut: { key: 'n', ctrl: true } });
     expect(settings.keybindings.remapped).toEqual({ archive: { key: 'n', ctrl: true }, newSession: null });
@@ -53,7 +41,7 @@ describe('keybindings', () => {
   });
 
   it('reset all at once', async () => {
-    const main = await startMain({ userDataDir: tempUserData() });
+    const main = await startMain({ userDataDir: tempDir('loom-keybindings-') });
     await main.api.invoke('settings.setKeybinding', { name: 'toggleDiff', shortcut: { key: 'g' } });
     await main.api.invoke('settings.setSingleKeyShortcuts', { on: false });
 
@@ -63,7 +51,7 @@ describe('keybindings', () => {
   });
 
   it("refuse a shortcut Loom can't run, or an action that has none to remap", async () => {
-    const main = await startMain({ userDataDir: tempUserData() });
+    const main = await startMain({ userDataDir: tempDir('loom-keybindings-') });
     const set = (shortcut: unknown, name = 'archive') => main.api.invoke('settings.setKeybinding', { name, shortcut } as never);
 
     await expect(set({ key: 'enter' })).rejects.toThrow('Without Ctrl');
@@ -90,7 +78,7 @@ describe('keybindings', () => {
   });
 
   it('drop what the database holds that Loom no longer takes', async () => {
-    const userDataDir = tempUserData();
+    const userDataDir = tempDir('loom-keybindings-');
     await (await startMain({ userDataDir })).close();
     const db = new Database(join(userDataDir, 'loom.db'));
     const remapped = { archive: { key: 'x', ctrl: true, shift: true }, gone: { key: 'q' }, reply: { key: 'enter' }, markUnread: null };

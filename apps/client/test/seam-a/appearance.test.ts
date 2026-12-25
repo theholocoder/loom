@@ -1,25 +1,14 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { DEFAULT_APPEARANCE, THEMES, windowLook, type Appearance } from '../../src/shared/appearance';
-import { startMain, waitFor } from './harness';
+import { startMain, tempDir, waitFor } from './harness';
 
-const dirs: string[] = [];
-afterEach(() => {
-  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
-});
-function tempUserData() {
-  const dir = mkdtempSync(join(tmpdir(), 'loom-appearance-'));
-  dirs.push(dir);
-  return dir;
-}
 const appearance = (s: { theme: string; uiFont: string; monoFont: string }) => ({ theme: s.theme, uiFont: s.uiFont, monoFont: s.monoFont });
 
 describe('the theme and fonts', () => {
   it('are Midnight, Inter and IBM Plex Mono until set, and are kept', async () => {
-    const userDataDir = tempUserData();
+    const userDataDir = tempDir('loom-appearance-');
     const main = await startMain({ userDataDir });
     expect(appearance(await waitFor(main.api, 'settings', () => true))).toEqual({ theme: 'midnight', uiFont: 'Inter', monoFont: 'IBM Plex Mono' });
 
@@ -34,7 +23,7 @@ describe('the theme and fonts', () => {
   });
 
   it('refuses a theme or font Loom does not offer', async () => {
-    const main = await startMain({ userDataDir: tempUserData() });
+    const main = await startMain({ userDataDir: tempDir('loom-appearance-') });
 
     await expect(main.api.invoke('settings.set', { theme: 'neon' as never })).rejects.toThrow('"neon" is not a theme');
     await expect(main.api.invoke('settings.set', { uiFont: 'Comic Sans' as never })).rejects.toThrow('not a UI font');
@@ -44,7 +33,7 @@ describe('the theme and fonts', () => {
   });
 
   it('fall back to the defaults when the database holds one Loom no longer offers', async () => {
-    const userDataDir = tempUserData();
+    const userDataDir = tempDir('loom-appearance-');
     await (await startMain({ userDataDir })).close();
     const db = new Database(join(userDataDir, 'loom.db'));
     const insert = db.prepare('insert into settings (key, value) values (?, ?)');
@@ -63,7 +52,7 @@ const look = (s: Appearance) => ({ theme: s.theme, lightTheme: s.lightTheme, dar
 
 describe('matching the system, the font size, density and accent', () => {
   it('are a fixed theme, Daylight and Midnight to match with, the default size, comfortable and the theme’s accent until set, and are kept', async () => {
-    const userDataDir = tempUserData();
+    const userDataDir = tempDir('loom-appearance-');
     const main = await startMain({ userDataDir });
     expect(look(await waitFor(main.api, 'settings', () => true))).toEqual({ theme: 'midnight', lightTheme: 'daylight', darkTheme: 'midnight', fontSize: 'default', density: 'comfortable', accent: 'theme' });
 
@@ -77,7 +66,7 @@ describe('matching the system, the font size, density and accent', () => {
   });
 
   it('refuses a dark theme for light mode, a light one for dark mode, and a size, density or accent Loom does not offer, setting none of what was asked', async () => {
-    const main = await startMain({ userDataDir: tempUserData() });
+    const main = await startMain({ userDataDir: tempDir('loom-appearance-') });
 
     await expect(main.api.invoke('settings.set', { lightTheme: 'nord' as never })).rejects.toThrow('"nord" is not a light theme');
     await expect(main.api.invoke('settings.set', { darkTheme: 'paper' as never })).rejects.toThrow('"paper" is not a dark theme');
@@ -89,7 +78,7 @@ describe('matching the system, the font size, density and accent', () => {
   });
 
   it('fall back to the defaults when the database holds one Loom no longer offers', async () => {
-    const userDataDir = tempUserData();
+    const userDataDir = tempDir('loom-appearance-');
     await (await startMain({ userDataDir })).close();
     const db = new Database(join(userDataDir, 'loom.db'));
     const insert = db.prepare('insert into settings (key, value) values (?, ?)');
