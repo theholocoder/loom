@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { TOOL_OUTPUT_CAP } from '../../src/main/sessions/tool-output';
-import { ready, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import { signedIn, started, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
 import type { Session, TranscriptItem } from '../../src/shared/api';
 import { DEFAULT_INSTRUCTIONS } from './nested-sessions';
 
@@ -11,12 +11,6 @@ function machineWith(turns: AcpTurn[] | ((checkout: string) => AcpTurn[])): { ma
   const checkout = machine.gitRepo('billing-api');
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: typeof turns === 'function' ? turns(checkout) : turns } });
   return { machine, checkout };
-}
-
-async function started(machine: Machine, userDataDir?: string) {
-  const main = await startMain({ machine, userDataDir });
-  await waitFor(main.api, 'environments', ready);
-  return main;
 }
 
 const waiting = (id: number) => (sessions: Session[]) => sessions.some((s) => s.id === id && s.status === 'waiting');

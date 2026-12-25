@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { approvals, ready, session, signedIn, startMain, tempDir, tempMachine, until, waitFor, waitingOn, type AcpTurn, type Machine, type PermissionToolCall } from './harness';
+import { approvals, session, signedIn, started, tempDir, tempMachine, until, waitFor, waitingOn, type AcpTurn, type Machine, type PermissionToolCall } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
 
 type Approval = Extract<TranscriptItem, { kind: 'approval' }>;
@@ -22,12 +22,6 @@ function machineWith(turns: AcpTurn[] | ((checkout: string) => AcpTurn[])): Setu
   const checkout = machine.gitClone(machine.gitOrigin('billing-api', 'main'), 'billing-api');
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: typeof turns === 'function' ? turns(checkout) : turns } });
   return { machine, checkout };
-}
-
-async function started(machine: Machine, userDataDir?: string) {
-  const main = await startMain({ machine, userDataDir });
-  await waitFor(main.api, 'environments', ready);
-  return main;
 }
 
 async function startSession({ machine, checkout }: Setup, workingCopy: 'checkout' | 'worktree', userDataDir?: string) {

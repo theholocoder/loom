@@ -1,17 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import { session, signedIn, started, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
 import type { QuestionField, TranscriptItem } from '../../src/shared/api';
 
 function machineWith(turns: AcpTurn[]): { machine: Machine; checkout: string } {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });
   return { machine, checkout: machine.gitRepo('billing-api') };
-}
-
-async function started(machine: Machine, userDataDir?: string) {
-  const main = await startMain({ machine, userDataDir });
-  await waitFor(main.api, 'environments', ready);
-  return main;
 }
 
 const asking = (id: number) => session(id, (s) => s.status === 'waiting' && s.waitingReason === 'question');

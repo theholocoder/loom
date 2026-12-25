@@ -384,3 +384,9 @@ export const finished = waiting('finished');
 export const waitingOn = (id: number, reason: Session['waitingReason']) => session(id, waiting(reason));
 
 export const approvals = (items: TranscriptItem[]) => items.filter((i): i is Extract<TranscriptItem, { kind: 'approval' }> => i.kind === 'approval');
+
+export async function started(machine: Machine, userDataDir?: string): Promise<MainHarness> {
+  const main = await startMain({ machine, userDataDir });
+  await waitFor(main.api, 'environments', ready);
+  return main;
+}

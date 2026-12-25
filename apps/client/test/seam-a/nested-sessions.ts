@@ -1,16 +1,10 @@
-import { ready, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpMessage, type AcpTurn, type ClaudeAcpMessage, type MainHarness, type Machine } from './harness';
+import { signedIn, started, tempDir, tempMachine, waitFor, type AcpMessage, type AcpTurn, type ClaudeAcpMessage, type MainHarness, type Machine } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
 import { BROWSER_INSTRUCTIONS, SESSION_INSTRUCTIONS } from '../../src/main/sessions/session-instructions';
 
 export const DEFAULT_INSTRUCTIONS = `${SESSION_INSTRUCTIONS}\n\n${BROWSER_INSTRUCTIONS}`;
 
 export const mcpEnv = (m: AcpMessage | ClaudeAcpMessage) => (m.message.params!.mcpServers as Array<{ env: Array<{ name: string; value: string }> }>)[0]!.env;
-
-export async function started(machine: Machine, userDataDir: string) {
-  const main = await startMain({ machine, userDataDir });
-  await waitFor(main.api, 'environments', ready);
-  return main;
-}
 
 const models = [
   { providerID: 'anthropic', id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', variants: ['low', 'high'] },

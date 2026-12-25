@@ -1,9 +1,9 @@
 import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { session, tempDir, waitFor, type AcpMessage } from './harness';
+import { session, started, tempDir, waitFor, type AcpMessage } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
-import { started, loomTool, startSession, toolOutputs, turnDone, parentMachine, withNestedSessions } from './nested-sessions';
+import { loomTool, startSession, toolOutputs, turnDone, parentMachine, withNestedSessions } from './nested-sessions';
 
 describe('a Session driving its Nested sessions', () => {
   const parsed = (output: { output: string }) => JSON.parse(output.output) as Record<string, unknown>;
