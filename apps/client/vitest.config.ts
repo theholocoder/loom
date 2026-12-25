@@ -4,6 +4,7 @@ import { SEAM_A_TEST_TIMEOUT_MS, SEAM_B_TEST_TIMEOUT_MS } from './test/timeouts'
 
 export default defineConfig({
   test: {
+    maxWorkers: process.env.CI ? undefined : '25%',
     projects: [
       {
         test: {
