@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { startMain, tempMachine, waitFor, type Machine, type OpencodeScript } from './harness';
-import type { EnvironmentStatus } from '../../src/shared/api';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
+import { ready, signedIn, startMain, tempMachine, waitFor, type Machine, type OpencodeScript } from './harness';
 
 const commands: NonNullable<OpencodeScript['commands']> = [
   { name: 'review', description: 'review changes [commit|branch|pr], defaults to uncommitted' },

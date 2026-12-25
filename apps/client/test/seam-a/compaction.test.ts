@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
-import { startMain, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import { signedIn, startMain, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
 
 const windows = process.platform === 'win32';
 
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 const agentReady = (name: string) => (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === name)?.state === 'ready';
 
 const finished = (id: number) => (sessions: Session[]) => sessions.some((s) => s.id === id && s.status === 'waiting' && s.waitingReason === 'finished');

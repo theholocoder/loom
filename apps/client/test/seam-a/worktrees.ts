@@ -1,8 +1,5 @@
-import { git, startMain, tempMachine, waitFor, type Machine } from './harness';
-import type { EnvironmentStatus, Session } from '../../src/shared/api';
-
-export const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-export const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
+import { git, ready, signedIn, startMain, tempMachine, waitFor, type Machine } from './harness';
+import type { Session } from '../../src/shared/api';
 
 export function machineWithClone(defaultBranch = 'main'): { machine: Machine; origin: string; checkout: string } {
   const machine = tempMachine();

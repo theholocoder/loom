@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { eventually, git, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type ForgeCliScript, type Machine } from './harness';
-import type { EnvironmentStatus, Issue, Session } from '../../src/shared/api';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
+import { eventually, git, ready, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type ForgeCliScript, type Machine } from './harness';
+import type { Issue, Session } from '../../src/shared/api';
 
 const loginBug: Issue = {
   number: 31,

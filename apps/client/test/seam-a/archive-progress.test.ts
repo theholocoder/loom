@@ -1,12 +1,9 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, startMain, tempMachine, until, waitFor } from './harness';
+import { git, ready, signedIn, startMain, tempMachine, until, waitFor } from './harness';
 import { ARCHIVE_LEAVE_MS } from '../../src/main/sessions/archive-progress';
-import type { ArchiveProgress, EnvironmentStatus, LoomApi, Session } from '../../src/shared/api';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
+import type { ArchiveProgress, LoomApi, Session } from '../../src/shared/api';
 
 const GIT_IDENTITY = '[user]\n\tname = Dev\n\temail = dev@example.com\n[commit]\n\tgpgsign = false\n';
 

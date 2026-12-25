@@ -3,9 +3,9 @@ import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../../src/main/storage/database';
 import { migrations } from '../../src/main/storage/migrations';
-import { startMain, tempDir, waitFor } from './harness';
+import { ready, startMain, tempDir, waitFor } from './harness';
 import { SEAM_A_TEST_TIMEOUT_MS } from '../timeouts';
-import { ready, DAY_MS, machineWith, start, waiting, SONNET, HAIKU, recordsMachine, startNow, settled, caughtUpWithRealTime, todayAtNoon } from './usage';
+import { DAY_MS, machineWith, start, waiting, SONNET, HAIKU, recordsMachine, startNow, settled, caughtUpWithRealTime, todayAtNoon } from './usage';
 
 const NO_ZERO_COST_MIGRATION = 26;
 

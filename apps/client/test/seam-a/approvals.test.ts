@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type Machine, type PermissionToolCall } from './harness';
-import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
+import { ready, signedIn, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type Machine, type PermissionToolCall } from './harness';
+import type { Session, TranscriptItem } from '../../src/shared/api';
 
 const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => sessions.some((s) => s.id === id && check(s));
 const waitingOn = (id: number, reason: Session['waitingReason']) => session(id, (s) => s.status === 'waiting' && s.waitingReason === reason);

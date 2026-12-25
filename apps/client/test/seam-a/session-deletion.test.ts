@@ -1,11 +1,8 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, processEnded, startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
-import type { EnvironmentStatus, Session } from '../../src/shared/api';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
+import { git, processEnded, ready, signedIn, startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
+import type { Session } from '../../src/shared/api';
 
 function machineWithClone(): { machine: Machine; origin: string; checkout: string } {
   const machine = tempMachine();

@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type Machine, type StandInModel } from './harness';
-import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
+import { ready, signedIn, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type Machine, type StandInModel } from './harness';
+import type { Session, TranscriptItem } from '../../src/shared/api';
 
 const models: StandInModel[] = [
   { providerID: 'opencode', id: 'pulse-free', name: 'Pulse Free', context: 128_000 },

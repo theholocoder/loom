@@ -1,8 +1,8 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
-import { now, ready, said, signedIn, waiting } from './looms-at-work';
+import { ready, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
+import { now, said, waiting } from './looms-at-work';
 import { InProcessLinks } from './in-process-links';
 import { FakeMain } from '../seam-b/fake-main';
 import type { LoomApi, Project, Session, TranscriptItem } from '../../src/shared/api';

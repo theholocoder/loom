@@ -1,10 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { startMain, tempMachine, waitFor, type MainHarness } from './harness';
-import type { EnvironmentStatus, LoomApi, Session, TerminalInfo } from '../../src/shared/api';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
+import { ready, signedIn, startMain, tempMachine, waitFor, type MainHarness } from './harness';
+import type { LoomApi, Session, TerminalInfo } from '../../src/shared/api';
 
 async function withSession(): Promise<{ main: MainHarness; checkout: string; id: number }> {
   const machine = tempMachine();

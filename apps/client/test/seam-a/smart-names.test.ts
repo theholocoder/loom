@@ -1,11 +1,9 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, startMain, tempMachine, until, waitFor, type AcpTurn, type Machine, type MainHarness } from './harness';
-import type { EnvironmentStatus, Session } from '../../src/shared/api';
+import { git, ready, signedIn, startMain, tempMachine, until, waitFor, type AcpTurn, type Machine, type MainHarness } from './harness';
+import type { Session } from '../../src/shared/api';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 const MODELS = [{ providerID: 'anthropic', id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', context: 200_000 }];
 const HAIKU = 'anthropic/claude-haiku-5-5';
 

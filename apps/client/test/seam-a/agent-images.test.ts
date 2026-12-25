@@ -1,16 +1,15 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { AgentAttachment, EnvironmentStatus, TranscriptItem } from '../../src/shared/api';
+import type { AgentAttachment, TranscriptItem } from '../../src/shared/api';
 import { SESSION_INSTRUCTIONS } from '../../src/main/sessions/session-instructions';
 import { DEFAULT_INSTRUCTIONS } from './nested-sessions';
-import { startMain, tempDir, tempMachine, waitFor, type AcpTurn } from './harness';
+import { ready, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn } from './harness';
 
 type Chunk = NonNullable<AcpTurn['chunks']>[number];
 type Agent = Extract<TranscriptItem, { kind: 'agent' }>;
 
 const PNG = Buffer.from('89504e470d0a1a0a00000001', 'hex');
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const attach = (args: Record<string, unknown>): Chunk => ({ loomTool: { name: 'show_image', arguments: args } });
 const answers = (items: TranscriptItem[]) => items.filter((i): i is Agent => i.kind === 'agent');
 const attached = (items: TranscriptItem[]) => answers(items).flatMap((i) => i.attachments ?? []);
@@ -18,7 +17,7 @@ const toolCards = (items: TranscriptItem[]) => items.flatMap((i) => (i.kind === 
 
 async function ran(turns: AcpTurn[], prepare: (checkout: string) => void = () => {}) {
   const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }], acp: { turns } });
+  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });
   const checkout = machine.gitRepo('web-app');
   prepare(checkout);
   const main = await startMain({ machine, userDataDir: tempDir('loom-agent-images-') });

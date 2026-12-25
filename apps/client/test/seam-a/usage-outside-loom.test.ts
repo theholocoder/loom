@@ -3,8 +3,8 @@ import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../../src/main/storage/database';
 import { migrations } from '../../src/main/storage/migrations';
-import { startMain, tempDir, waitFor, type AcpTurn } from './harness';
-import { ready, signedIn, models, DAY_MS, waiting, SONNET, HAIKU, recordsMachine, start, startNow, settled, caughtUpWithRealTime, todayAtNoon } from './usage';
+import { ready, signedIn, startMain, tempDir, waitFor, type AcpTurn } from './harness';
+import { models, DAY_MS, waiting, SONNET, HAIKU, recordsMachine, start, startNow, settled, caughtUpWithRealTime, todayAtNoon } from './usage';
 
 const HOUR_MS = 60 * 60_000;
 

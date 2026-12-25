@@ -13,7 +13,7 @@ import type { PageEngine } from '../../src/main/browser/page';
 import type { Updater } from '../../src/main/updates';
 import type { LinkedLooms } from '../../src/main/machines/linked-looms';
 import type { SqliteDriver } from '../../src/main/storage/sqlite';
-import type { Feedback, LoomApi, TopicArgs, TopicName, Topics } from '../../src/shared/api';
+import type { EnvironmentStatus, Feedback, LoomApi, TopicArgs, TopicName, Topics } from '../../src/shared/api';
 import { bridgeBinaryPath } from '../../src/main/environments/bridge-path';
 import { FrameDecoder } from '../../src/main/environments/frames';
 import clientPackage from '../../package.json';
@@ -362,3 +362,7 @@ export async function processEnded(pid: number): Promise<void> {
 export function eventually<T>(check: () => T | undefined): Promise<T> {
   return polled(check, () => 'timed out waiting');
 }
+
+export const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
+
+export const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;

@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import { ready, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
 import type { AgentAdapter, AgentEvent, AgentSession, OpenOptions, Steered } from '../../src/main/agents/adapter';
-import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
+import type { Session, TranscriptItem } from '../../src/shared/api';
 
 function machineWith(turns: AcpTurn[]): { machine: Machine; checkout: string } {
   const machine = tempMachine();

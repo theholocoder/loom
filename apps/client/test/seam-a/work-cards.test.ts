@@ -2,12 +2,9 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { TOOL_OUTPUT_CAP } from '../../src/main/sessions/tool-output';
-import { startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
-import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
+import { ready, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import type { Session, TranscriptItem } from '../../src/shared/api';
 import { DEFAULT_INSTRUCTIONS } from './nested-sessions';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
 function machineWith(turns: AcpTurn[] | ((checkout: string) => AcpTurn[])): { machine: Machine; checkout: string } {
   const machine = tempMachine();

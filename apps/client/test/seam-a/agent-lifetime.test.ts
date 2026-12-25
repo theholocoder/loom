@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { processEnded, startMain, tempDir, tempMachine, waitFor, type Machine, type OpencodeScript } from './harness';
-import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
+import { processEnded, ready, signedIn, startMain, tempDir, tempMachine, waitFor, type Machine, type OpencodeScript } from './harness';
+import type { Session, TranscriptItem } from '../../src/shared/api';
 import { CONTINUE_PROMPT, IDLE_STOP_MS } from '../../src/main/sessions/sessions';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
 const models = [
   { providerID: 'opencode', id: 'pulse-free', name: 'Pulse Free' },

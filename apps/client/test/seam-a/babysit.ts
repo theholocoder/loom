@@ -1,8 +1,6 @@
-import { git, startMain, tempMachine, waitFor, type AcpTurn, type ForgeCli, type ForgeCliScript, type Machine, type MainHarness } from './harness';
-import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
+import { git, ready, signedIn, startMain, tempMachine, waitFor, type AcpTurn, type ForgeCli, type ForgeCliScript, type Machine, type MainHarness } from './harness';
+import type { Session, TranscriptItem } from '../../src/shared/api';
 
-export const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-export const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 export const GITHUB = 'https://github.com/theholocoder/loom.git';
 const GITLAB = 'git@gitlab.example.org:acme/loom.git';
 export const URLS = { gh: 'https://github.com/theholocoder/loom/pull/12', glab: 'https://gitlab.example.org/acme/loom/-/merge_requests/12' };

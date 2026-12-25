@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
-import { processEnded, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type ClaudeScript, type Machine, type OpencodeScript } from './harness';
-import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
+import { processEnded, ready, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type ClaudeScript, type Machine, type OpencodeScript } from './harness';
+import type { Session, TranscriptItem } from '../../src/shared/api';
 
 const windows = process.platform === 'win32';
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
   const found = sessions.find((s) => s.id === id);
   return !!found && check(found);
@@ -36,7 +35,7 @@ const PRIMARY_AGENTS: OpencodeScript['subagents'] = [
 function installOpenCode(machine: Machine, subagents: OpencodeScript['subagents'], turns: AcpTurn[] = []) {
   machine.installOpencode({
     version: 'opencode v2.1.4',
-    integrations: [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }],
+    integrations: signedIn,
     models: [{ providerID: 'opencode', id: 'pulse-free', name: 'Pulse Free', context: 128_000 }],
     subagents,
     acp: { turns },

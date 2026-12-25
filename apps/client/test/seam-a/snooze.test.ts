@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { startMain, tempDir, tempMachine, waitFor, type AcpTurn } from './harness';
-import type { EnvironmentStatus, Session } from '../../src/shared/api';
+import { ready, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn } from './harness';
+import type { Session } from '../../src/shared/api';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 const HOUR = 3_600_000;
 
 async function waitingSession(turns: AcpTurn[] = [{ chunks: ['Done.'] }], userDataDir?: string) {

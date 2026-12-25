@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { Commands, EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
-import { git, startMain, tempDir, waitFor, type AcpTurn, type Machine, type MainHarness, type OpencodeScript } from './harness';
-import { machineWithClone, ready, session, signedIn } from './worktrees';
+import { git, ready, signedIn, startMain, tempDir, waitFor, type AcpTurn, type Machine, type MainHarness, type OpencodeScript } from './harness';
+import { machineWithClone, session } from './worktrees';
 
 const windows = process.platform === 'win32';
 const finished = (s: Session) => s.status === 'waiting' && s.waitingReason === 'finished';

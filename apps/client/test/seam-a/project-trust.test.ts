@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentAdapter, AgentEvent, AgentSession, OpenOptions } from '../../src/main/agents/adapter';
 import type { Session, TranscriptItem } from '../../src/shared/api';
-import { startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
+import { signedIn, startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
 
 class TrustAskingAgent implements AgentAdapter {
   readonly name = 'OpenCode';
@@ -45,7 +45,7 @@ const asking = (id: number) => (sessions: Session[]) => sessions.some((s) => s.i
 const trustCard = (items: TranscriptItem[]) => items.find((i): i is Extract<TranscriptItem, { kind: 'trust' }> => i.kind === 'trust');
 
 async function started(machine: Machine, agent: AgentAdapter, userDataDir: string) {
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }] });
+  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn });
   const main = await startMain({ machine, userDataDir, adapter: agent });
   await waitFor(main.api, 'environments', (envs) => envs.some((e) => e.state === 'connected' && e.agents?.some((a) => a.name === 'OpenCode' && a.state === 'ready')));
   return main;

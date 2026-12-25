@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../../src/main/storage/database';
 import { migrations } from '../../src/main/storage/migrations';
 import type { EnvironmentStatus } from '../../src/shared/api';
-import { startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
+import { signedIn, startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
 
 const native = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native');
 const ready = (name: string) => (envs: EnvironmentStatus[]) => native(envs)?.agents?.find((a) => a.name === name)?.state === 'ready';
@@ -15,8 +15,6 @@ const checked = (envs: EnvironmentStatus[]) => {
 };
 
 const settingsOf = (main: { api: Parameters<typeof waitFor>[0] }) => waitFor(main.api, 'settings', () => true);
-
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
 function withClaudeCodeOnly(machine: Machine = tempMachine()): Machine {
   machine.installClaude({ version: '2.1.332', signedIn: true });

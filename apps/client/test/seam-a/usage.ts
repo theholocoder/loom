@@ -1,8 +1,6 @@
-import { startMain, tempMachine, WAIT_MS, waitFor, waitWithin, type AcpTurn, type MainHarness, type Machine } from './harness';
-import type { EnvironmentStatus, Session } from '../../src/shared/api';
+import { ready, signedIn, startMain, tempMachine, WAIT_MS, waitFor, waitWithin, type AcpTurn, type MainHarness, type Machine } from './harness';
+import type { Session } from '../../src/shared/api';
 
-export const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-export const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 export const models = [
   { providerID: 'anthropic', id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', context: 200_000 },
   { providerID: 'anthropic', id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', context: 200_000 },

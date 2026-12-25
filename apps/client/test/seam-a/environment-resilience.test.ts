@@ -2,13 +2,11 @@
 // one that can't start leaves its Sessions Waiting (error) with Retry. These
 // tests kill only the bridge processes their own main started, by handle.
 import { describe, expect, it } from 'vitest';
-import { realBridgePath, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
+import { ready, realBridgePath, signedIn, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
 import type { EnvironmentStatus, Session } from '../../src/shared/api';
 
 const native = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')!;
-const agentReady = (envs: EnvironmentStatus[]) => native(envs)?.agents?.some((a) => a.state === 'ready') === true;
 const agentsDetected = (envs: EnvironmentStatus[]) => native(envs).state === 'connected' && native(envs).agents?.every((a) => !a.checking) === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
 function machineWith(turns: AcpTurn[]): { machine: Machine; checkout: string } {
   const machine = tempMachine();
@@ -18,7 +16,7 @@ function machineWith(turns: AcpTurn[]): { machine: Machine; checkout: string } {
 
 async function withProject(machine: Machine, checkout: string) {
   const main = await startMain({ machine });
-  await waitFor(main.api, 'environments', agentReady);
+  await waitFor(main.api, 'environments', ready);
   const project = await main.api.invoke('projects.link', { path: checkout });
   return { main, project };
 }
@@ -167,7 +165,7 @@ describe('a native bridge that fails to start', () => {
     const { machine, checkout } = machineWith([{ chunks: ['Done.'] }]);
     const userDataDir = tempDir('loom-seam-a-');
     const first = await startMain({ machine, userDataDir });
-    await waitFor(first.api, 'environments', agentReady);
+    await waitFor(first.api, 'environments', ready);
     const project = await first.api.invoke('projects.link', { path: checkout });
     await first.close();
 

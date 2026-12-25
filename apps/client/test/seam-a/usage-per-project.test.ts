@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { startMain, tempMachine, waitFor } from './harness';
-import { ready, signedIn, models, machineWith, start, waiting } from './usage';
+import { ready, signedIn, startMain, tempMachine, waitFor } from './harness';
+import { models, machineWith, start, waiting } from './usage';
 
 describe('usage per Project', () => {
   it('keeps two Projects of the same name apart', async () => {

@@ -1,13 +1,10 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { processEnded, startMain, tempMachine, until, waitFor, type MainHarness, type Machine } from './harness';
+import { processEnded, ready, signedIn, startMain, tempMachine, until, waitFor, type MainHarness, type Machine } from './harness';
 import { loomTool, parentMachine, startSession, toolOutputs, turnDone, withNestedSessions } from './nested-sessions';
-import type { EnvironmentStatus, Session, SessionSetup } from '../../src/shared/api';
+import type { Session, SessionSetup } from '../../src/shared/api';
 import { WORKTREE_SCRIPT_MAX } from '../../src/shared/worktree-script';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
 function machineWithClone(): { machine: Machine; checkout: string } {
   const machine = tempMachine();

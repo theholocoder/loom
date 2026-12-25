@@ -2,11 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, startMain, tempDir, tempMachine, waitFor } from './harness';
-import type { DiffFile, DiffSummary, EnvironmentStatus, Session } from '../../src/shared/api';
+import { git, ready, signedIn, startMain, tempDir, tempMachine, waitFor } from './harness';
+import type { DiffFile, DiffSummary, Session } from '../../src/shared/api';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
   const found = sessions.find((s) => s.id === id);
   return !!found && check(found);

@@ -4,11 +4,8 @@ import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { Attachments } from '../../src/main/sessions/attachments';
-import { git, ManualClock, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
-import { MAX_ATTACHMENT_BYTES, type EnvironmentStatus, type Session } from '../../src/shared/api';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
+import { git, ManualClock, ready, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import { MAX_ATTACHMENT_BYTES, type Session } from '../../src/shared/api';
 
 function machineWith(turns: AcpTurn[], acp: { images?: boolean } = {}): { machine: Machine; checkout: string } {
   const machine = tempMachine();

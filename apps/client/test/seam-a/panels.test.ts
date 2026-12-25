@@ -6,7 +6,7 @@ import { migrations } from '../../src/main/storage/migrations';
 import { DEFAULT_SESSION_PANELS, PANEL_MAX_SIZE, sameLayout, sameSessionPanels, type LayoutSettings, type SessionPanels } from '../../src/shared/panels';
 import type { EnvironmentStatus, Session } from '../../src/shared/api';
 import { DEFAULT_INBOX, INBOX_WIDTH } from '../../src/shared/window';
-import { startMain, tempDir, tempMachine, waitFor } from './harness';
+import { signedIn, startMain, tempDir, tempMachine, waitFor } from './harness';
 
 const PANELS_MIGRATION = 18;
 
@@ -194,7 +194,7 @@ describe("each Session's Panels, as main serves them", () => {
 
   it.skipIf(process.platform === 'win32')('lose the Panel of a Terminal that ends, with no one watching them', async () => {
     const machine = tempMachine();
-    machine.installOpencode({ version: 'opencode v2.1.4', integrations: [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }], acp: { turns: [{ chunks: ['Done'] }] } });
+    machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done'] }] } });
     const checkout = machine.gitRepo('billing-api');
     const main = await startMain({ machine });
     await waitFor(main.api, 'environments', (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true);

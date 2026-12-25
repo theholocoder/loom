@@ -3,8 +3,8 @@ import { dirname, join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { comparable } from '../../src/main/usage/outside-places';
-import { git, startMain, tempDir, waitFor, type Machine } from './harness';
-import { ready, DAY_MS, SONNET, recordsMachine, startNow, settled, caughtUpWithRealTime } from './usage';
+import { git, ready, startMain, tempDir, waitFor, type Machine } from './harness';
+import { DAY_MS, SONNET, recordsMachine, startNow, settled, caughtUpWithRealTime } from './usage';
 
 function worktreesOf(machine: Machine, checkout: string) {
   const worktrees = machine.folder('.t3/worktrees');

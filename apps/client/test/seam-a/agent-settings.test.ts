@@ -1,9 +1,8 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { AgentStatus, EnvironmentStatus } from '../../src/shared/api';
-import { startMain, tempDir, tempMachine, waitFor } from './harness';
+import { signedIn, startMain, tempDir, tempMachine, waitFor } from './harness';
 
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 const agentOf = (envs: EnvironmentStatus[], name: string): AgentStatus | undefined => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === name);
 const settled = (name: string, state: AgentStatus['state']) => (envs: EnvironmentStatus[]) => {
   const agent = agentOf(envs, name);

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { eventually, processEnded, startMain, tempDir, tempMachine, waitFor, type AcpMessage, type AcpTurn, type ClaudeAcpMessage, type Machine, type OpencodeScript } from './harness';
+import { eventually, processEnded, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpMessage, type AcpTurn, type ClaudeAcpMessage, type Machine, type OpencodeScript } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
 import { DELEGATION_INSTRUCTIONS_MAX } from '../../src/shared/nested-sessions';
 import { DELEGATION_INSTRUCTIONS } from '../../src/main/sessions/delegation-instructions';
 import { TOOL_CALL_TIMEOUT_MS } from '../../src/main/sessions/nested-session-tools';
-import { DEFAULT_INSTRUCTIONS, signedIn, mcpEnv, session, started, startSession, turnDone, parentMachine, withNestedSessions } from './nested-sessions';
+import { DEFAULT_INSTRUCTIONS, mcpEnv, session, started, startSession, turnDone, parentMachine, withNestedSessions } from './nested-sessions';
 
 const windows = process.platform === 'win32';
 

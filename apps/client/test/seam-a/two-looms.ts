@@ -1,6 +1,5 @@
 import type { Updater } from '../../src/main/updates';
-import { ready, signedIn } from './looms-at-work';
-import { startMain, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import { ready, signedIn, startMain, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
 import { cableTo } from './loopback-links';
 
 export type RunningLoom = Awaited<ReturnType<typeof loom>>;

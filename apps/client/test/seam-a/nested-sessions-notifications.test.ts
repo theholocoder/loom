@@ -1,9 +1,9 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, tempMachine, until, waitFor, type AcpMessage, type AcpTurn, type MainHarness, type Machine } from './harness';
+import { git, signedIn, tempMachine, until, waitFor, type AcpMessage, type AcpTurn, type MainHarness, type Machine } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
-import { signedIn, session, loomTool, mcpEnv, startSession, parentMachine, withNestedSessions } from './nested-sessions';
+import { session, loomTool, mcpEnv, startSession, parentMachine, withNestedSessions } from './nested-sessions';
 
 describe('Nested session notifications', () => {
   const textOf = (m: AcpMessage) => (m.message.params!.prompt as Array<{ text?: string }>).map((block) => block.text ?? '').join('');

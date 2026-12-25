@@ -4,15 +4,13 @@
 // here are as recorded from it). A Session is Working while any of them
 // runs, and they are kept, transcripts and all, with the Session.
 import { describe, expect, it } from 'vitest';
-import { appVersion, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness, type OpencodeScript } from './harness';
-import type { EnvironmentStatus, Session, Subagent, TranscriptItem } from '../../src/shared/api';
+import { appVersion, ready, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness, type OpencodeScript } from './harness';
+import type { Session, Subagent, TranscriptItem } from '../../src/shared/api';
 import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
 import { AcpAdapter, BACKGROUND_RUN_QUIET_MS } from '../../src/main/agents/acp-adapter';
 import type { AgentAdapter } from '../../src/main/agents/adapter';
 import { OPENCODE_ACP } from '../../src/main/agents/opencode';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 const models = [{ providerID: 'opencode', id: 'pulse-free', name: 'Pulse Free' }];
 
 type Chunk = NonNullable<AcpTurn['after']>[number];

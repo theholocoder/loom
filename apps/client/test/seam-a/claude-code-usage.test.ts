@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../../src/main/storage/database';
 import { migrations } from '../../src/main/storage/migrations';
 import type { EnvironmentStatus } from '../../src/shared/api';
-import { startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
+import { signedIn, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
 import type { ClaudeScript } from './machine';
 import { claudeProjects } from './stand-ins/claude-transcripts.mjs';
 
@@ -144,7 +144,7 @@ describe.skipIf(windows)('the same model through both agents', () => {
     const machine = tempMachine();
     machine.installOpencode({
       version: 'opencode v2.4.2',
-      integrations: [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }],
+      integrations: signedIn,
       models: [{ providerID: 'anthropic', id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', context: 200_000 }],
       sessionList: true,
       acp: { turns: [] },
