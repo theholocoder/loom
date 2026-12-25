@@ -1,9 +1,15 @@
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 import processBoundaries from './lint/process-boundaries.mjs';
 import tableScroll from './lint/table-scroll.mjs';
 
-const loom = { rules: { 'process-boundaries': processBoundaries, 'table-scroll': tableScroll } };
+const lintFolder = new URL('./lint/', import.meta.url);
+const rulesHash = createHash('sha1');
+for (const file of readdirSync(lintFolder).sort()) rulesHash.update(readFileSync(new URL(file, lintFolder)));
+
+const loom = { meta: { name: 'loom', version: rulesHash.digest('hex') }, rules: { 'process-boundaries': processBoundaries, 'table-scroll': tableScroll } };
 
 export default defineConfig([
   globalIgnores(['**/out/', '**/dist/', '**/test-results/', '**/playwright-report/', 'bridge/']),
