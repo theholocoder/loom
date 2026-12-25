@@ -30,39 +30,40 @@ Loom has no server and no account of its own. It drives the agents you already h
 
 ### Sessions and the Inbox
 
-- **Claude Code and OpenCode**: each Session runs on the agent you pick when you start it, the Project's default unless you choose another, with its model, Effort and Primary agent (Build, Plan or your own) in one selector. Settings has an Agents page to turn each one on or off, see its version and whether it is signed in, and point Loom at another binary.
 - **Inbox of Waiting Sessions**, with unread markers, Snooze, Archive and Undo. Move through it with `j` and `k`. A Session whose Merge request only waits on its reviewers moves to its own *Pending approval* section, and comes back when there is news. Pin a Session to keep it at the top of its section.
-- **Drafts**: a prompt you typed and didn't send stays with its Session, marked with a pencil in the sidebar, until you quit Loom. The New Session form keeps one too, and discarding it can be undone.
+- **Claude Code and OpenCode**: each Session runs on the agent you pick when you start it, the Project's default unless you choose another, with its model, Effort and Primary agent (Build, Plan or your own) in one selector. Settings has an Agents page to turn each one on or off, see its version and whether it is signed in, and point Loom at another binary.
 - **One worktree per Session**, on a new or an existing branch, or in the checkout itself, set up in one card with the prompt, along with the Project and an issue.
+- **Across your machines**: link your Looms and run Sessions on another machine from the window in front of you. The same repository on several machines is one Project, a missing one can be cloned there, and Loom can update a linked machine for you. See [Use several machines](docs/linked-machines.md).
 - **Worktree script**: each Project can have a script, such as `pnpm install`, that Loom runs in every worktree it creates, before the agent starts. If it fails, the agent starts anyway and is told why.
-- **Smart names**: a model names each new Session, and the branch of its new worktree, from your first message. Off until you turn it on in Settings.
 - **Nested sessions** (experimental, off by default): a Session can start other Sessions for separate pieces of work, follow them, and bring their decisions back to you.
+- **Drafts**: a prompt you typed and didn't send stays with its Session, marked with a pencil in the sidebar, until you quit Loom. The New Session form keeps one too, and discarding it can be undone.
+- **Smart names**: a model names each new Session, and the branch of its new worktree, from your first message. Off until you turn it on in Settings.
 - **Cleanup**: Loom can delete a merged Session's branch, archive Sessions left Waiting for a number of days, and remove the worktrees a crash left behind. All of it is off until you turn it on in Settings.
 
 ### Working with the agent
 
 - **Approvals and questions**: in Supervised mode the agent pauses before it acts outside its working copy, and you approve once, for the Session, or deny with a reason. Full access approves everything it asks. Its questions show as a form above the composer.
 - **A readable conversation**: the agent's answer stays in view, and a finished turn's tool calls, thoughts and Subagents fold into one line, such as "Worked · 6 calls", that opens to all of them. Each message says when it was said, and a Compaction shows as a divider.
-- **Subagents and background runs** show in the Session, each with its prompt and the tokens it used. Type `@` to ask for one by type. On Claude Code, a message queued while the agent works can steer its current turn.
-- **Your own commands**: type `!` in a Session's composer to run a shell command in its working copy. The result shows in the conversation and goes to the agent with your next message, unless you exclude it.
-- **Pages**: the agent can show you a chart, a table or a small app as live HTML right in the conversation, sandboxed away from Loom and your files. It can also show images, such as a screenshot of its work, in its answers.
 - **Browser Panel**: a web page you and the agent share, in each Session on this machine. The agent opens the app it works on, reads it and uses it while you watch, and you can take control at any time or pick an element to send it. It asks before it uses a site that isn't served on your machine. Turn it off in Settings.
+- **Subagents and background runs** show in the Session, each with its prompt and the tokens it used. Type `@` to ask for one by type. On Claude Code, a message queued while the agent works can steer its current turn.
+- **Pages**: the agent can show you a chart, a table or a small app as live HTML right in the conversation, sandboxed away from Loom and your files. It can also show images, such as a screenshot of its work, in its answers.
 - **Attachments**: paste or drop images and files of up to 1 GiB into the prompt; images and text files show a preview, opened with a click.
 - **Usage at a glance**: the context used and, on Claude Code, what is left of your 5-hour and weekly subscription limits, with when they reset. When Claude Code stops at a limit, Loom can continue the Session once the limit resets.
+- **Your own commands**: type `!` in a Session's composer to run a shell command in its working copy. The result shows in the conversation and goes to the agent with your next message, unless you exclude it.
 
 ### Reviewing and shipping
 
 - **Changes Panel**: the Session's diff against its base, with comments on the lines you pick that go out with your next message, and a full-size Review mode.
 - **Merge requests** on GitHub and GitLab: create or link one, see what blocks the merge, read its checks and reviews, reply to and resolve review threads, squash and merge. With Auto-merge on, Loom merges it once everything is green.
-- **My merge requests and My issues**: two screens, opened from the sidebar, list the open merge requests you opened, are assigned to or are asked to review, and the open issues assigned to you, across your GitHub and GitLab accounts.
 - **Babysit**: Loom watches a Session's open Merge request and brings it back to the Inbox on new reviews, failed checks, conflicts, or a branch the Forge won't merge until it is brought up to date with its target. It can prompt the agent for you.
 - **Issues**: start a Session from an issue and keep it open in a Panel beside the conversation.
+- **My merge requests and My issues**: two screens, opened from the sidebar, list the open merge requests you opened, are assigned to or are asked to review, and the open issues assigned to you, across your GitHub and GitLab accounts.
 
 ### Around the conversation
 
-- **Panels** (Changes, Merge request, Issue, Skills, Terminal) that you arrange in a Side area and a Dock.
 - **Terminal** in the Session's working copy, "Open in editor" with your own editor, and the dev servers and containers the Session started, listed and stopped from its header.
 - **Command palette** and search across every conversation.
+- **Panels** (Changes, Merge request, Issue, Skills, Terminal) that you arrange in a Side area and a Dock.
 - **Usage dashboard** per Project, counted from the agents' own records, so it includes Subagents, background runs and use outside Loom, priced where the agent reports no cost.
 - **Updates itself**, desktop notifications, five themes, accent colours, and remappable keyboard shortcuts.
 
