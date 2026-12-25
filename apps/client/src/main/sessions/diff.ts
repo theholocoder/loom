@@ -27,6 +27,8 @@ const UNTRACKED_CONCURRENCY = 8;
 type BaseCandidate = { ref: string; source: DiffBaseSource; where?: 'origin-or-local' | 'local' };
 
 export class WorkingCopyDiff {
+  private readonly answers = new Map<string, Promise<unknown>>();
+
   constructor(
     private readonly environment: GitEnvironment,
     private readonly target: DiffTarget,
@@ -131,14 +133,16 @@ export class WorkingCopyDiff {
     return candidates.map(({ ref }) => ref.replace(/^origin\//, ''));
   }
 
-  private async base(): Promise<{ ref: string; source: DiffBaseSource }> {
-    const head = await this.originHead();
-    for (const { ref, source, where } of await this.baseCandidates(head)) {
-      if ((where !== 'local' && (await this.hasRemoteRef(ref))) || (where && (await this.hasLocalBranch(ref)))) return { ref, source };
-    }
-    const local = await this.localDefault(head);
-    if (local) return { ref: local, source: 'local' };
-    throw new UserError("There's no origin/main or origin/master here, nor a local main or master, to compare with: fetch origin to see this diff. Uncommitted shows what changed since the last commit.");
+  private base(): Promise<{ ref: string; source: DiffBaseSource }> {
+    return this.once('base', async () => {
+      const head = await this.originHead();
+      for (const { ref, source, where } of await this.baseCandidates(head)) {
+        if ((where !== 'local' && (await this.hasRemoteRef(ref))) || (where && (await this.hasLocalBranch(ref)))) return { ref, source };
+      }
+      const local = await this.localDefault(head);
+      if (local) return { ref: local, source: 'local' };
+      throw new UserError("There's no origin/main or origin/master here, nor a local main or master, to compare with: fetch origin to see this diff. Uncommitted shows what changed since the last commit.");
+    });
   }
 
   private async baseCandidates(head: string | undefined): Promise<BaseCandidate[]> {
@@ -198,10 +202,12 @@ export class WorkingCopyDiff {
     return (await this.git(['rev-parse', '--verify', '--quiet', `refs/remotes/${ref}^{commit}`])).exitCode === 0;
   }
 
-  private async mergeBase(base: string): Promise<string> {
-    const result = await this.git(['merge-base', this.target.branch ?? 'HEAD', base]);
-    if (result.exitCode !== 0) throw new UserError(`This branch has no commit in common with ${base}.`);
-    return result.stdout.trim();
+  private mergeBase(base: string): Promise<string> {
+    return this.once(`merge-base ${base}`, async () => {
+      const result = await this.git(['merge-base', this.target.branch ?? 'HEAD', base]);
+      if (result.exitCode !== 0) throw new UserError(`This branch has no commit in common with ${base}.`);
+      return result.stdout.trim();
+    });
   }
 
   private range(from: string, scope: DiffScope): string[] {
@@ -209,14 +215,18 @@ export class WorkingCopyDiff {
     return scope === 'committed' ? [from, 'HEAD'] : [from];
   }
 
-  private async head(): Promise<{ ref: string; unborn: boolean }> {
-    if (this.target.branch || (await this.git(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'])).exitCode === 0) return { ref: 'HEAD', unborn: false };
-    const emptyTree = await this.gitOrThrow(['hash-object', '-t', 'tree', '/dev/null']);
-    return { ref: emptyTree.stdout.trim(), unborn: true };
+  private head(): Promise<{ ref: string; unborn: boolean }> {
+    return this.once('head', async () => {
+      if (this.target.branch || (await this.git(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'])).exitCode === 0) return { ref: 'HEAD', unborn: false };
+      const emptyTree = await this.gitOrThrow(['hash-object', '-t', 'tree', '/dev/null']);
+      return { ref: emptyTree.stdout.trim(), unborn: true };
+    });
   }
 
-  private async uncommittedPaths(head: string): Promise<string[]> {
-    return splitZ((await this.gitOrThrow(['diff', '--name-only', '-z', '-M', ...BASE_FLAGS, head])).stdout);
+  private uncommittedPaths(head: string): Promise<string[]> {
+    return this.once(`uncommitted ${head}`, async () => {
+      return splitZ((await this.gitOrThrow(['diff', '--name-only', '-z', '-M', ...BASE_FLAGS, head])).stdout);
+    });
   }
 
   /**
@@ -224,8 +234,10 @@ export class WorkingCopyDiff {
    * working copy (an agent's worktree, a clone) is git's to list as one
    * folder, `path/`: its files are that repository's, so it is left out.
    */
-  private async untrackedPaths(): Promise<string[]> {
-    return splitZ((await this.gitOrThrow(['ls-files', '-z', '--others', '--exclude-standard'])).stdout).filter((path) => !path.endsWith('/'));
+  private untrackedPaths(): Promise<string[]> {
+    return this.once('untracked', async () => {
+      return splitZ((await this.gitOrThrow(['ls-files', '-z', '--others', '--exclude-standard'])).stdout).filter((path) => !path.endsWith('/'));
+    });
   }
 
   private async untracked(): Promise<DiffFile[]> {
@@ -243,6 +255,14 @@ export class WorkingCopyDiff {
     };
     await Promise.all(Array.from({ length: Math.min(UNTRACKED_CONCURRENCY, counted.length) }, worker));
     return files;
+  }
+
+  private once<T>(question: string, ask: () => Promise<T>): Promise<T> {
+    const known = this.answers.get(question) as Promise<T> | undefined;
+    if (known) return known;
+    const answer = ask();
+    this.answers.set(question, answer);
+    return answer;
   }
 
   private git(args: string[]): Promise<ExecResult> {
