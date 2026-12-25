@@ -45,7 +45,7 @@ jobs:
         run: go test ./...
 
       - name: Build the bridge
-        run: pnpm bridge:build -- --all
+        run: pnpm bridge:build ${{ runner.os == 'Linux' && '-- --all' || '' }}
 
       - name: Typecheck
         run: pnpm typecheck
@@ -90,7 +90,7 @@ jobs:
 
       - name: Build the bridge
         if: matrix.seam.project == 'seam-a'
-        run: pnpm bridge:build -- --all
+        run: pnpm bridge:build
 
       - name: ${{ matrix.seam.name }}
         working-directory: apps/client
