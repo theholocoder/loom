@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import { WATCH_INTERVAL_MS, WIDE_CHANGES_PX } from '../../src/renderer/Changes';
-import { type DiffFile, type DiffScope, type DiffSummary, type Session } from '../../src/shared/api';
+import { type DiffBaseSource, type DiffFile, type DiffScope, type DiffSummary, type Session } from '../../src/shared/api';
 import { DEFAULT_SETTINGS, type SettingsChange } from '../../src/shared/settings';
 import { FakeMain, HIDDEN_PANELS } from './fake-main';
 import { typeIn } from './prompt';
@@ -705,13 +705,13 @@ describe('searching the changed files', () => {
 
 describe("the diff's base", () => {
   it("shows what the diff is against, says in its tooltip when it is only origin's default, and sets another, refreshing the diff", async () => {
-    let base = { base: 'origin/main', baseSource: 'default' as const };
+    let base: { base: string; baseSource: DiffBaseSource } = { base: 'origin/main', baseSource: 'default' };
     const main = renderOpen(
       diffingMain({
         'sessions.diff': () => ({ ...summary, ...base }),
         'sessions.diffBases': () => ['origin/main', 'origin/release/1.2'],
         'sessions.setDiffBase': ({ base: chosen }) => {
-          base = { base: chosen, baseSource: 'recorded' as never };
+          base = { base: chosen, baseSource: 'recorded' };
         },
       }),
     );
