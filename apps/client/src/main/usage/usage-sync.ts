@@ -195,14 +195,20 @@ export class UsageSync {
       return;
     }
 
+    let earliestUnread = Infinity;
     for (const conversation of conversations) {
       const before = counted.get(conversation.id);
       if (before && conversation.updatedAt <= before.seen_through && sameOwner(before, owners.get(conversation.id)!)) continue;
-      await this.countSteps(agent, environmentId, call, conversation, owners.get(conversation.id)!, before).catch((error: unknown) =>
-        this.failed(keyOf(agent.name, environmentId), `could not read the steps of ${agent.name}'s conversation ${conversation.id}:`, error),
-      );
+      const failureKey = `${keyOf(agent.name, environmentId)} ${conversation.id}`;
+      try {
+        await this.countSteps(agent, environmentId, call, conversation, owners.get(conversation.id)!, before);
+        this.failures.delete(failureKey);
+      } catch (error) {
+        earliestUnread = Math.min(earliestUnread, conversation.updatedAt);
+        this.failed(failureKey, `could not read the steps of ${agent.name}'s conversation ${conversation.id}:`, error);
+      }
     }
-    await db.transaction().execute((trx) => saveSynced(trx, agent.name, environmentId, syncedThrough));
+    await db.transaction().execute((trx) => saveSynced(trx, agent.name, environmentId, Math.min(syncedThrough, earliestUnread)));
     this.covered.add(keyOf(agent.name, environmentId));
   }
 
