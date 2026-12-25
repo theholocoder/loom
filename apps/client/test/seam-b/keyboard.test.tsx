@@ -1,9 +1,8 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session, TranscriptItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
+import { renderApp } from './render-app';
 
 let now = 1_000_000;
 beforeEach(() => {
@@ -42,15 +41,6 @@ function session(id: number, fields: Partial<Session> = {}): Session {
     updatedAt: 10 - id,
     ...fields,
   };
-}
-
-function renderApp(main: FakeMain) {
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
-  );
-  return main;
 }
 
 const press = (key: string, target: Element = document.activeElement ?? document.body, more: { ctrlKey?: boolean } = {}) => fireEvent.keyDown(target, { key, ...more });

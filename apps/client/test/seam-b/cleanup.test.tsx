@@ -1,12 +1,11 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
 import { type LeftoverWorktree, type Project, type Session, type TranscriptItem } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { FakeMain } from './fake-main';
 import { settingsPage } from './settings-page';
 import { promptText, typeIn } from './prompt';
+import { renderApp } from './render-app';
 
 afterEach(cleanup);
 
@@ -33,15 +32,6 @@ const archived: Session = {
   createdAt: 1,
   updatedAt: 1,
 };
-
-function renderApp(main: FakeMain): FakeMain {
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
-  );
-  return main;
-}
 
 function openArchived(handlers: ConstructorParameters<typeof FakeMain>[1] = {}): FakeMain {
   const main = renderApp(new FakeMain({ projects: [project], sessions: [archived], settings: DEFAULT_SETTINGS }, handlers));

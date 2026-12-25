@@ -1,7 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
 import { APPROVAL_MODES, type Project, type SendResult, type Session, type TranscriptItem } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { withDetails } from '../../src/shared/errors';
@@ -10,17 +8,9 @@ import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { fakeScrolling } from './scrolling';
 import { promptText, typeIn } from './prompt';
+import { renderApp } from './render-app';
 
 afterEach(cleanup);
-
-function renderApp(main: FakeMain) {
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
-  );
-  return main;
-}
 
 const project: Project = {
   id: 1,

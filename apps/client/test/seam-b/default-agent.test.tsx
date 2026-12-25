@@ -1,13 +1,12 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
 import { type AgentState, type Commands, type EnvironmentStatus, type ModelChoice, type Project, type Session } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 import { settingsPage } from './settings-page';
 import { typeIn } from './prompt';
+import { renderApp } from './render-app';
 
 afterEach(cleanup);
 
@@ -52,15 +51,6 @@ const MODELS: Record<string, ModelChoice[]> = {
     { id: 'claude-fable-5-2', name: 'Fable 5.2', efforts: ['low', 'high', 'default'] },
   ],
 };
-
-function renderApp(main: FakeMain) {
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
-  );
-  return main;
-}
 
 function newSession(environment: EnvironmentStatus, projects: Project[] = [project]) {
   const created: Array<Commands['sessions.start']['params']> = [];

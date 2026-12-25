@@ -1,26 +1,16 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WORKTREE_SCRIPT_MAX } from '../../src/shared/worktree-script';
-import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
 import type { AgentStatus, EnvironmentStatus, ForgeStatus, Project } from '../../src/shared/api';
 import { wslEnvironmentId } from '../../src/shared/environment-ids';
 import { settingsPage } from './settings-page';
 import { fromTheNewMenu, moreWaysToStart } from './new-session';
 import { FakeMain } from './fake-main';
+import { renderApp } from './render-app';
 
 afterEach(cleanup);
 
 const addProjectButton = () => within(screen.getByRole('dialog', { name: 'Projects' })).getByRole('button', { name: 'Add a Project…' });
-
-function renderApp(main = new FakeMain()) {
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
-  );
-  return main;
-}
 
 const connectedNative: EnvironmentStatus = {
   id: 'native',

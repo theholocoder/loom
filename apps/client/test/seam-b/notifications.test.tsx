@@ -1,10 +1,9 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session } from '../../src/shared/api';
 import { settingsPage } from './settings-page';
 import { FakeMain } from './fake-main';
+import { renderApp } from './render-app';
 
 afterEach(cleanup);
 
@@ -20,14 +19,6 @@ const project: Project = {
 
 function session(id: number, title: string): Session {
   return { id, projectId: 1, title, workingCopy: { kind: 'checkout', path: '/home/dev/loom' }, agent: 'OpenCode', status: 'waiting', waitingReason: 'finished', unread: true, createdAt: id, updatedAt: id };
-}
-
-function renderApp(main: FakeMain) {
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
-  );
 }
 
 describe('notifications in Settings', () => {

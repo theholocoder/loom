@@ -1,11 +1,10 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session, TranscriptItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { typeIn } from './prompt';
 import { openFromSidebar } from './sidebar';
+import { renderApp } from './render-app';
 
 afterEach(cleanup);
 
@@ -31,15 +30,6 @@ const session: Session = {
   createdAt: 1,
   updatedAt: 1,
 };
-
-function renderApp(main: FakeMain) {
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
-  );
-  return main;
-}
 
 describe('adding a folder without git', () => {
   const adding = (initGit: () => Project = () => withGit) => {

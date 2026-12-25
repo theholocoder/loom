@@ -1,7 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
 import { type ApprovalItem, type Ask, type Project, type QuestionItem, type Session, type TranscriptItem } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { DELEGATION_INSTRUCTIONS_MAX } from '../../src/shared/nested-sessions';
@@ -10,17 +8,9 @@ import { FakeMain } from './fake-main';
 import { settingsPage } from './settings-page';
 import { openFromSidebar } from './sidebar';
 import { typeIn } from './prompt';
+import { renderApp } from './render-app';
 
 afterEach(cleanup);
-
-function renderApp(main: FakeMain) {
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
-  );
-  return main;
-}
 
 const project: Project = {
   id: 1,

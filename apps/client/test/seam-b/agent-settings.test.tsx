@@ -1,13 +1,12 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
 import { type AgentStatus, type EnvironmentStatus, type Project } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 import { settingsPage } from './settings-page';
 import { typeIn } from './prompt';
+import { renderApp } from './render-app';
 
 afterEach(cleanup);
 
@@ -24,15 +23,6 @@ const project: Project = {
 const environment = (agents: AgentStatus[]): EnvironmentStatus => ({ id: 'native', label: 'Native', state: 'connected', shellEnvironment: 'interactive', agents });
 const openCode: AgentStatus = { name: 'OpenCode', state: 'signed-out', checking: false, version: '2.4.2', path: '/usr/bin/opencode' };
 const claudeCode: AgentStatus = { name: 'Claude Code', state: 'ready', checking: false, version: '2.1.332', path: '/usr/bin/claude' };
-
-function renderApp(main: FakeMain) {
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
-  );
-  return main;
-}
 
 function openAgents(main: FakeMain) {
   renderApp(main);

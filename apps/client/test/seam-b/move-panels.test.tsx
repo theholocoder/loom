@@ -1,11 +1,10 @@
-import { cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, createEvent, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session, TerminalInfo } from '../../src/shared/api';
 import type { SessionPanels } from '../../src/shared/panels';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
+import { renderApp } from './render-app';
 
 const screens = vi.hoisted(() => [] as FakeScreen[]);
 interface FakeScreen {
@@ -99,15 +98,6 @@ function fakeMain(sessions: Session[] = [login, billing], handlers: NonNullable<
       },
       ...handlers,
     },
-  );
-  return main;
-}
-
-function renderApp(main: FakeMain) {
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
   );
   return main;
 }

@@ -1,13 +1,12 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
 import { type Project, type Session, type TranscriptItem } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { settingsPage } from './settings-page';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { typeIn } from './prompt';
+import { renderApp } from './render-app';
 
 afterEach(cleanup);
 
@@ -46,11 +45,7 @@ const forcePush: TranscriptItem = {
 function openSession(items: TranscriptItem[], handlers: ConstructorParameters<typeof FakeMain>[1] = {}) {
   const main = new FakeMain({ projects: [project], sessions: [waiting] }, handlers);
   main.publish('transcript', [{ kind: 'user', id: 0, text: 'Ship it' }, ...items], { sessionId: 7 });
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
-  );
+  renderApp(main);
   openFromSidebar(waiting.title);
   const card = (index = 0) => screen.getAllByRole('group', { name: 'Approval request' })[index]!;
   const click = (name: string | RegExp, index = 0) => act(async () => fireEvent.click(within(card(index)).getByRole('button', { name })));
@@ -158,11 +153,7 @@ describe('Approval requests', () => {
 
   it('Settings has an Allow/Ask toggle per category', async () => {
     const main = new FakeMain({ settings: DEFAULT_SETTINGS });
-    render(
-      <ApiProvider api={main}>
-        <App />
-      </ApiProvider>,
-    );
+    renderApp(main);
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     settingsPage('Approvals');
     const toggle = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
@@ -191,11 +182,7 @@ describe('Approval requests', () => {
 
   it('Settings lists the sites always allowed, and removes one', async () => {
     const main = new FakeMain({ settings: { ...DEFAULT_SETTINGS, browser: true, browserSites: ['shop.tail1234.ts.net', 'example.com'] } });
-    render(
-      <ApiProvider api={main}>
-        <App />
-      </ApiProvider>,
-    );
+    renderApp(main);
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     settingsPage('Sessions');
     const sites = () => within(screen.getByRole('list', { name: 'Sites always allowed' })).getAllByRole('listitem').map((site) => site.textContent);
@@ -209,11 +196,7 @@ describe('Approval requests', () => {
 
   it('Settings picks the Approval mode new Sessions start in', async () => {
     const main = new FakeMain({ settings: DEFAULT_SETTINGS });
-    render(
-      <ApiProvider api={main}>
-        <App />
-      </ApiProvider>,
-    );
+    renderApp(main);
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     settingsPage('Approvals');
     const picker = () => screen.getByRole('button', { name: 'Default Approval mode' });

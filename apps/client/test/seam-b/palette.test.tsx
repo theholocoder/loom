@@ -1,20 +1,10 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
 import type { ConversationMatch, Project, Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
+import { renderApp } from './render-app';
 
 afterEach(cleanup);
-
-function renderApp(main = new FakeMain()) {
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
-  );
-  return main;
-}
 
 const billing: Project = {
   id: 1,

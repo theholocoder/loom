@@ -1,12 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import { idOnMachine } from '../../src/shared/machine-ids';
 import { TerminalView } from '../../src/renderer/TerminalView';
 import type { Project, Session, TerminalInfo } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
+import { renderApp } from './render-app';
 
 // jsdom has no layout for xterm: each screen is a stand-in that keeps what it
 // was given to show, and can be typed into.
@@ -101,15 +101,6 @@ function fakeMain(sessions: Session[] = [login, billing]) {
         }
       },
     },
-  );
-  return main;
-}
-
-function renderApp(main: FakeMain) {
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
   );
   return main;
 }

@@ -1,10 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
 import type { LinkedMachine, MachineAccess } from '../../src/shared/machines';
 import { FakeMain } from './fake-main';
 import { settingsPage } from './settings-page';
+import { renderApp } from './render-app';
 
 afterEach(cleanup);
 
@@ -14,11 +13,7 @@ const workstation: LinkedMachine = { number: 1, name: 'workstation', address: '1
 
 function openMachines(access: MachineAccess = off, linked: LinkedMachine[] = [], handlers: ConstructorParameters<typeof FakeMain>[1] = {}) {
   const main = new FakeMain({ machines: { access, linked } }, handlers);
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
-  );
+  renderApp(main);
   fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
   settingsPage('Machines');
   return main;
@@ -212,11 +207,7 @@ describe('a window a linked machine broke', () => {
   it('offers to remove the machine, then shows again', async () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
     const main = new FakeMain({ machines: { access: off, linked: [workstation] }, projects: [{ id: 1 }] as never }, { 'machines.remove': () => {} });
-    render(
-      <ApiProvider api={main}>
-        <App />
-      </ApiProvider>,
-    );
+    renderApp(main);
     expect(screen.getByRole('alert').textContent).toContain("Loom couldn't show this window");
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove workstation' }));
@@ -239,11 +230,7 @@ describe('a window a linked machine broke', () => {
         },
       },
     );
-    render(
-      <ApiProvider api={main}>
-        <App />
-      </ApiProvider>,
-    );
+    renderApp(main);
     fireEvent.click(screen.getByRole('button', { name: 'Remove workstation' }));
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Remove' }));
     expect(await screen.findByText('the disk is full')).toBeTruthy();
@@ -252,11 +239,7 @@ describe('a window a linked machine broke', () => {
 
   it('says nothing of linked machines when there are none', () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
-    render(
-      <ApiProvider api={new FakeMain({ projects: [{ id: 1 }] as never })}>
-        <App />
-      </ApiProvider>,
-    );
+    renderApp(new FakeMain({ projects: [{ id: 1 }] as never }));
     expect(screen.getByRole('alert').textContent?.trim()).toBe("Loom couldn't show this windowYour Sessions keep running.Try again");
     quiet.mockRestore();
   });
