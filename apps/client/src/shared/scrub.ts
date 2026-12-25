@@ -10,9 +10,9 @@ const APP_URL = /\bapp:\/\/\/[^\s'"`<>()]*/g;
 const URL = /\b[a-z][a-z0-9+.-]*:\/\/[^\s'"`<>()]*/gi;
 // An address ends in a top-level domain, so `loom@0.1.0` stays.
 const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b/gi;
-const WINDOWS_PATH = /(?:\b[a-z]:|\\\\[^\s\\'"`]+)\\[^\s'"`<>|:]*/gi;
+const WINDOWS_PATH = /(?:\b[a-z]:|~|\\\\[^\s\\'"`]+)\\[^\s'"`<>|:]*/gi;
 const UNIX_PATH = /(^|[\s(=:,[{])~?\/[^\s'"`<>)\]},;:]+/g;
-const RELATIVE_PATH = /\b[\w.@+-]+(?:\/[\w.@+-]+)+\/?/g;
+const RELATIVE_PATH = /\b[\w.@+-]+(?:[\\/][\w.@+-]+)+[\\/]?/g;
 // Quoted text. A single quote counts only away from letters, so "isn't" stays.
 const QUOTED = /"[^"\n]*"|(?<!\w)'[^'\n]*'(?!\w)|`[^`\n]*`|“[^”\n]*”|‘[^’\n]*’|«[^»\n]*»/g;
 // A host name, such as a self-hosted Forge's: names under the common top-level
