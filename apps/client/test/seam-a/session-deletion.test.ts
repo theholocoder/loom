@@ -1,21 +1,17 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, processEnded, session, signedIn, startMain, tempDir, tempMachine, waitFor, withProject, type Machine } from './harness';
+import { git, processEnded, session, signedIn, startMain, tempDir, tempMachine, waitFor, withProject } from './harness';
+import { machineWithClone } from './worktrees';
 
-function machineWithClone(): { machine: Machine; origin: string; checkout: string } {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done.'] }, { chunks: ['Again.'] }] } });
-  const origin = machine.gitOrigin('billing-api');
-  return { machine, origin, checkout: machine.gitClone(origin, 'billing-api') };
-}
+const turns = [{ chunks: ['Done.'] }, { chunks: ['Again.'] }];
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 const branches = (repo: string) => git(repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n');
 
 describe('deleting a Session', () => {
   it('forgets a worktree Session for good, removes its worktree, keeps its branch and stops its agent', async () => {
-    const { machine, checkout } = machineWithClone();
+    const { machine, checkout } = machineWithClone(turns);
     const userDataDir = tempDir('loom-delete-');
     const { main, project } = await withProject(machine, checkout, userDataDir);
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix the login bug' });
@@ -36,7 +32,7 @@ describe('deleting a Session', () => {
   });
 
   it("holds back on a worktree's unsaved work, touching nothing, until told to discard it", async () => {
-    const { checkout, machine } = machineWithClone();
+    const { checkout, machine } = machineWithClone(turns);
     const { main, project } = await withProject(machine, checkout);
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix the login bug' });
     await waitFor(main.api, 'sessions', session(created.id, (s) => s.status === 'waiting'));
@@ -53,7 +49,7 @@ describe('deleting a Session', () => {
   });
 
   it("says what unsaved work a worktree has before it is deleted, touching nothing, and none for a clean one or a checkout's", async () => {
-    const { checkout, machine } = machineWithClone();
+    const { checkout, machine } = machineWithClone(turns);
     const { main, project } = await withProject(machine, checkout);
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix the login bug' });
     await waitFor(main.api, 'sessions', session(created.id, (s) => s.status === 'waiting'));
@@ -70,7 +66,7 @@ describe('deleting a Session', () => {
   });
 
   it('deletes an archived Session, which then has nothing to reopen', async () => {
-    const { machine, checkout } = machineWithClone();
+    const { machine, checkout } = machineWithClone(turns);
     const { main, project } = await withProject(machine, checkout);
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix the login bug' });
     await waitFor(main.api, 'sessions', session(created.id, (s) => s.status === 'waiting'));
@@ -84,7 +80,7 @@ describe('deleting a Session', () => {
   });
 
   it("leaves a checkout Session's checkout as it is, and removes its attachments", async () => {
-    const { machine, checkout } = machineWithClone();
+    const { machine, checkout } = machineWithClone(turns);
     const userDataDir = tempDir('loom-delete-');
     const { main, project } = await withProject(machine, checkout, userDataDir);
     writeFileSync(join(checkout, 'README.md'), 'dirty\n');

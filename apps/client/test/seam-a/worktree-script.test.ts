@@ -1,17 +1,11 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { processEnded, ready, session, signedIn, startMain, tempMachine, until, waitFor, type MainHarness, type Machine } from './harness';
+import { processEnded, ready, session, startMain, until, waitFor, type MainHarness, type Machine } from './harness';
+import { machineWithClone } from './worktrees';
 import { loomTool, parentMachine, startSession, toolOutputs, turnDone, withNestedSessions } from './nested-sessions';
 import type { SessionSetup } from '../../src/shared/api';
 import { WORKTREE_SCRIPT_MAX } from '../../src/shared/worktree-script';
-
-function machineWithClone(): { machine: Machine; checkout: string } {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [] } });
-  const origin = machine.gitOrigin('billing-api');
-  return { machine, checkout: machine.gitClone(origin, 'billing-api') };
-}
 
 async function withScript(script: string | undefined) {
   const { machine, checkout } = machineWithClone();

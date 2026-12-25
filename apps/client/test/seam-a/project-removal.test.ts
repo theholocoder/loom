@@ -2,13 +2,9 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, processEnded, session, signedIn, startMain, tempDir, tempMachine, waitFor, withProject, type Machine } from './harness';
+import { machineWithClone } from './worktrees';
 
-function machineWithClone(): { machine: Machine; origin: string; checkout: string } {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done.'] }, { chunks: ['Done.'] }] } });
-  const origin = machine.gitOrigin('billing-api');
-  return { machine, origin, checkout: machine.gitClone(origin, 'billing-api') };
-}
+const turns = [{ chunks: ['Done.'] }, { chunks: ['Done.'] }];
 
 function readyMachine(): Machine {
   const machine = tempMachine();
@@ -18,7 +14,7 @@ function readyMachine(): Machine {
 
 describe('removing a Project', () => {
   it('forgets it, leaves its checkout on disk, and keeps its Sessions as archived history', async () => {
-    const { machine, checkout } = machineWithClone();
+    const { machine, checkout } = machineWithClone(turns);
     const { main, project } = await withProject(machine, checkout);
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix the login bug' });
     await waitFor(main.api, 'sessions', session(created.id, (s) => s.status === 'waiting'));
@@ -33,7 +29,7 @@ describe('removing a Project', () => {
   });
 
   it("holds back on a worktree's unsaved work, touching nothing, until told to discard it", async () => {
-    const { machine, checkout } = machineWithClone();
+    const { machine, checkout } = machineWithClone(turns);
     const { main, project } = await withProject(machine, checkout);
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix the login bug' });
     await waitFor(main.api, 'sessions', session(created.id, (s) => s.status === 'waiting'));
@@ -55,7 +51,7 @@ describe('removing a Project', () => {
   });
 
   it('reports a worktree two Sessions share once, as the first of them', async () => {
-    const { machine, checkout } = machineWithClone();
+    const { machine, checkout } = machineWithClone(turns);
     const { main, project } = await withProject(machine, checkout);
     const first = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix the login bug' });
     await waitFor(main.api, 'sessions', session(first.id, (s) => s.status === 'waiting'));
@@ -69,7 +65,7 @@ describe('removing a Project', () => {
   });
 
   it("keeps its Sessions read-only: they can't be renamed", async () => {
-    const { machine, checkout } = machineWithClone();
+    const { machine, checkout } = machineWithClone(turns);
     const { main, project } = await withProject(machine, checkout);
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix the login bug' });
     await waitFor(main.api, 'sessions', session(created.id, (s) => s.status === 'waiting'));
@@ -79,7 +75,7 @@ describe('removing a Project', () => {
   });
 
   it('leaves its archived Sessions with no diff to show, rather than an error', async () => {
-    const { machine, checkout } = machineWithClone();
+    const { machine, checkout } = machineWithClone(turns);
     const { main, project } = await withProject(machine, checkout);
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix the login bug' });
     await waitFor(main.api, 'sessions', session(created.id, (s) => s.status === 'waiting'));
@@ -89,7 +85,7 @@ describe('removing a Project', () => {
   });
 
   it('refuses a new Session on it while it is being removed', async () => {
-    const { machine, checkout } = machineWithClone();
+    const { machine, checkout } = machineWithClone(turns);
     const { main, project } = await withProject(machine, checkout);
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Fix the login bug' });
     await waitFor(main.api, 'sessions', session(created.id, (s) => s.status === 'waiting'));
@@ -103,7 +99,7 @@ describe('removing a Project', () => {
   });
 
   it('stays removed when main starts again, its Sessions still archived', async () => {
-    const { machine, checkout } = machineWithClone();
+    const { machine, checkout } = machineWithClone(turns);
     const userDataDir = tempDir('loom-removal-');
     const first = await withProject(machine, checkout, userDataDir);
     const created = await first.main.api.invoke('sessions.create', { projectId: first.project.id, workingCopy: 'checkout', prompt: 'Go' });

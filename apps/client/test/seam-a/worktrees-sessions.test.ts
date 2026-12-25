@@ -6,7 +6,7 @@ import { machineWithClone, pushedByOthers } from './worktrees';
 
 describe('a worktree Session', () => {
   it("branches from a freshly fetched origin/<default>, whatever the checkout's state, under ~/loom/worktrees", async () => {
-    const { machine, origin, checkout } = machineWithClone('trunk');
+    const { machine, origin, checkout } = machineWithClone([], 'trunk');
     const newest = pushedByOthers(machine, origin, 'trunk');
     git(checkout, 'switch', '--quiet', '-c', 'experiment');
     machine.commit(checkout, 'experiment.txt', 'local only\n');

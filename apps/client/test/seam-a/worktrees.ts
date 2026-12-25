@@ -1,8 +1,8 @@
-import { git, signedIn, tempMachine, type Machine } from './harness';
+import { git, signedIn, tempMachine, type AcpTurn, type Machine } from './harness';
 
-export function machineWithClone(defaultBranch = 'main'): { machine: Machine; origin: string; checkout: string } {
+export function machineWithClone(turns: AcpTurn[] = [], defaultBranch = 'main'): { machine: Machine; origin: string; checkout: string } {
   const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [] } });
+  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });
   const origin = machine.gitOrigin('billing-api', defaultBranch);
   return { machine, origin, checkout: machine.gitClone(origin, 'billing-api') };
 }

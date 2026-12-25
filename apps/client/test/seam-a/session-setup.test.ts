@@ -1,15 +1,9 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, session, signedIn, startMain, tempDir, tempMachine, waitFor, withProject, type MainHarness, type Machine } from './harness';
+import { git, session, signedIn, startMain, tempDir, tempMachine, waitFor, withProject, type MainHarness } from './harness';
+import { machineWithClone } from './worktrees';
 import type { SessionSetup } from '../../src/shared/api';
-
-function machineWithClone(): { machine: Machine; origin: string; checkout: string } {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [] } });
-  const origin = machine.gitOrigin('billing-api');
-  return { machine, origin, checkout: machine.gitClone(origin, 'billing-api') };
-}
 
 function recordSetups(main: MainHarness): () => Array<SessionSetup | undefined> {
   const seen: Array<SessionSetup | undefined> = [];
