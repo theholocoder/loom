@@ -89,12 +89,32 @@ describe('auto-prompt', () => {
     expect((await cardsOf(main, id)).map((c) => c.state)).toEqual(['sent']);
   });
 
+  const child = (status: string) => ({ notify: { method: 'opencode/session/child_update', params: { rootSessionId: '$ROOT', childSessionId: 'ses_child', parentSessionId: '$ROOT', depth: 1, title: 'Explore auth', type: 'status', status } } });
   const said = (main: MainHarness, id: number, text: string) => waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === text), { sessionId: id });
   const settled = (main: MainHarness, id: number) => waitFor(main.api, 'sessions', (list) => sessionOf(list, id).status === 'waiting');
   async function newComment(main: MainHarness, id: number, forge: (activity: Activity) => void, n: number) {
     forge({ comments: Array.from({ length: n }, (_, at) => comment(at + 1)) });
     await pollNow(main, id);
     await main.elapse(QUIET_WINDOW);
+  }
+
+  const write = { toolCallId: 'call_w', name: 'write', title: '/etc/loom.conf', kind: 'edit', locations: [{ path: '/etc/loom.conf' }], rawInput: { path: '/etc/loom.conf', content: 'hi' } };
+
+  async function failedWithItsSubagentAtWork() {
+    const session = await babysat('gh', {}, {
+      turns: [
+        { chunks: ['Done.'] },
+        { chunks: [child('created'), child('running')], error: 'Rate limited', after: [{ hold: 'ask' }, { permission: write, from: 'ses_child' }, { hold: 'child-done' }, child('completed')] },
+        { chunks: ['Fixed.'] },
+      ],
+    });
+    const { machine, main, id } = session;
+    await main.api.invoke('sessions.send', { id, prompt: 'Carry on' });
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).waitingReason === 'error');
+    machine.release('ask');
+    const asked = await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'approval'), { sessionId: id });
+    await main.api.invoke('sessions.approve', { id, itemId: asked.find((i) => i.kind === 'approval')!.id, decision: 'once' });
+    return session;
   }
 
   it('joins the queue of a Working Session, behind what the agent is doing', async () => {
@@ -117,21 +137,23 @@ describe('auto-prompt', () => {
     expect((await cardsOf(main, id)).map((c) => c.state)).toEqual(['sent']);
   });
 
-  it("joins the queue while a failed run's Subagent works on what the user approved, and goes once the Subagent ends", async () => {
-    const child = (status: string) => ({ notify: { method: 'opencode/session/child_update', params: { rootSessionId: '$ROOT', childSessionId: 'ses_child', parentSessionId: '$ROOT', depth: 1, title: 'Explore auth', type: 'status', status } } });
+  it('goes at once while only a Subagent works', async () => {
     const { machine, main, id, forge } = await babysat('gh', {}, {
-      turns: [
-        { chunks: ['Done.'] },
-        { chunks: [child('created'), child('running')], error: 'Rate limited', after: [{ hold: 'ask' }, { permission: write, from: 'ses_child' }, { hold: 'child-done' }, child('completed')] },
-        { chunks: ['Fixed.'] },
-      ],
+      turns: [{ chunks: ['Done.'] }, { chunks: [child('created'), child('running'), 'Exploring.'], after: [{ hold: 'child-done' }, child('completed')] }, { chunks: ['Fixed.'] }],
     });
     await main.api.invoke('sessions.setAutoPrompt', { id, on: true });
     await main.api.invoke('sessions.send', { id, prompt: 'Carry on' });
-    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).waitingReason === 'error');
-    machine.release('ask');
-    const asked = await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'approval'), { sessionId: id });
-    await main.api.invoke('sessions.approve', { id, itemId: asked.find((i) => i.kind === 'approval')!.id, decision: 'once' });
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).backgroundOnly === true);
+
+    await newComment(main, id, forge, 1);
+    await said(main, id, 'Fixed.');
+    expect(prompts(machine).at(-1)).toContain('Comment by bob: "Note 1"');
+    expect((await cardsOf(main, id)).map((c) => c.state)).toEqual(['sent']);
+  });
+
+  it("joins the queue while a failed run's Subagent works on what the user approved, and goes once the Subagent ends", async () => {
+    const { machine, main, id, forge } = await failedWithItsSubagentAtWork();
+    await main.api.invoke('sessions.setAutoPrompt', { id, on: true });
 
     await newComment(main, id, forge, 1);
     await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).queue?.length === 1);
@@ -142,7 +164,17 @@ describe('auto-prompt', () => {
     expect((await cardsOf(main, id)).map((c) => c.state)).toEqual(['sent']);
   });
 
-  const write = { toolCallId: 'call_w', name: 'write', title: '/etc/loom.conf', kind: 'edit', locations: [{ path: '/etc/loom.conf' }], rawInput: { path: '/etc/loom.conf', content: 'hi' } };
+  it("goes at once to a Session Waiting on feedback though a failed run's Subagent still works", async () => {
+    const { machine, main, id, forge } = await failedWithItsSubagentAtWork();
+    await newComment(main, id, forge, 1);
+    await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).waitingReason === 'feedback');
+
+    await main.api.invoke('sessions.setAutoPrompt', { id, on: true });
+    await newComment(main, id, forge, 2);
+    await said(main, id, 'Fixed.');
+    expect(prompts(machine).at(-1)).toContain('Comment by bob: "Note 2"');
+  });
+
   const question = { message: 'Which one?', requestedSchema: { type: 'object', properties: { pick: { type: 'string', title: 'Pick' } } } };
 
   it.each([
