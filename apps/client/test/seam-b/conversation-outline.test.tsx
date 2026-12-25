@@ -25,7 +25,6 @@ function openSession(transcript: TranscriptItem[]) {
     </ApiProvider>,
   );
   openFromSidebar(finishedSession.title);
-  return main;
 }
 
 const toggleOutline = () => fireEvent.keyDown(document.body, { key: 'o', ctrlKey: true, shiftKey: true });

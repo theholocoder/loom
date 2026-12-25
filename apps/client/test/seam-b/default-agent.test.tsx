@@ -41,7 +41,7 @@ const MODELS: Record<string, ModelChoice[]> = {
 
 function newSession(environment: EnvironmentStatus, projects: Project[] = [project]) {
   const created: Array<Commands['sessions.start']['params']> = [];
-  const main = renderApp(
+  renderApp(
     new FakeMain(
       { projects, environments: [environment] },
       {
@@ -53,7 +53,7 @@ function newSession(environment: EnvironmentStatus, projects: Project[] = [proje
       },
     ),
   );
-  return { pane: startNewSession(), created, main };
+  return { pane: startNewSession(), created };
 }
 
 const send = (pane: HTMLElement) => {

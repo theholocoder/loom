@@ -251,7 +251,6 @@ describe("the composer's right-click menu", () => {
     const fix = session({ title: 'Fix login' });
     const main = renderApp([fix]);
     fireEvent.click(within(card('Fix login')).getByRole('button', { name: 'Fix login' }));
-    return main;
   }
 
   it('cuts and copies what is selected in the prompt', async () => {
