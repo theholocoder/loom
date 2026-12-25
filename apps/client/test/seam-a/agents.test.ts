@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentAdapter, AgentSession, OpenOptions } from '../../src/main/agents/adapter';
-import type { Session, TranscriptItem } from '../../src/shared/api';
-import { startMain, tempDir, tempMachine, waitFor } from './harness';
+import type { TranscriptItem } from '../../src/shared/api';
+import { startMain, tempDir, tempMachine, waitFor, waitingOn } from './harness';
 
 class NamedAgent implements AgentAdapter {
   readonly opened: string[] = [];
@@ -25,7 +25,6 @@ class NamedAgent implements AgentAdapter {
   }
 }
 
-const finished = (id: number) => (sessions: Session[]) => sessions.some((s) => s.id === id && s.status === 'waiting' && s.waitingReason === 'finished');
 const replies = (items: TranscriptItem[]) => items.flatMap((i) => (i.kind === 'agent' ? [i.text] : []));
 
 describe('several agents', () => {
@@ -36,7 +35,7 @@ describe('several agents', () => {
     await waitFor(before.api, 'environments', (envs) => envs.some((e) => e.state === 'connected'));
     const project = await before.api.invoke('projects.edit', { id: (await before.api.invoke('projects.link', { path: machine.gitRepo('billing-api') })).id, defaultAgent: 'Alpha' });
     const { id: older } = await before.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'First' });
-    await waitFor(before.api, 'sessions', finished(older));
+    await waitFor(before.api, 'sessions', waitingOn(older, 'finished'));
     await before.close();
 
     const alpha = new NamedAgent('Alpha');
@@ -45,7 +44,7 @@ describe('several agents', () => {
     await waitFor(main.api, 'environments', (envs) => envs.some((e) => e.state === 'connected'));
     await main.api.invoke('projects.edit', { id: project.id, defaultAgent: 'Beta' });
     const { id: newer } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Second' });
-    await waitFor(main.api, 'sessions', finished(newer));
+    await waitFor(main.api, 'sessions', waitingOn(newer, 'finished'));
     await main.api.invoke('sessions.send', { id: older, prompt: 'Again' });
 
     const sessions = await main.api.invoke('sessions.list');

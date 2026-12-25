@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { machineWith, session, signedIn, started, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import { machineWith, session, signedIn, started, tempDir, tempMachine, waitFor, waitingOn, type AcpTurn, type Machine } from './harness';
 import type { QuestionField, TranscriptItem } from '../../src/shared/api';
 
-const asking = (id: number) => session(id, (s) => s.status === 'waiting' && s.waitingReason === 'question');
-const finished = (id: number) => session(id, (s) => s.status === 'waiting' && s.waitingReason === 'finished');
 const questionCard = (items: TranscriptItem[]) => items.find((i): i is Extract<TranscriptItem, { kind: 'question' }> => i.kind === 'question');
 
 const colorQuestion = {
@@ -31,7 +29,7 @@ async function askedSession(turns: AcpTurn[], userDataDir?: string) {
   const main = await started(machine, userDataDir);
   const project = await main.api.invoke('projects.link', { path: checkout });
   const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Add a button' });
-  await waitFor(main.api, 'sessions', asking(id));
+  await waitFor(main.api, 'sessions', waitingOn(id, 'question'));
   const items = await waitFor(main.api, 'transcript', (list) => !!questionCard(list), { sessionId: id });
   return { machine, main, id, card: questionCard(items)! };
 }
@@ -62,7 +60,7 @@ describe("the agent's questions", () => {
     await main.api.invoke('sessions.answer', { id, itemId: card.id, answer: { q0: 'blue' } });
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'working'));
     machine.release('answered');
-    await waitFor(main.api, 'sessions', finished(id));
+    await waitFor(main.api, 'sessions', waitingOn(id, 'finished'));
 
     expect(elicitationResponses(machine)).toEqual([{ action: 'accept', content: { q0: 'blue' } }]);
     const answered = { ...card, state: 'answered', answer: { q0: 'blue' } };
@@ -114,7 +112,7 @@ describe("the agent's questions", () => {
     await waitFor(main.api, 'transcript', (list) => list.some((i) => i.kind === 'question' && i.message === 'Which color should the button be?' && i.state === 'asked'), { sessionId: id });
     const second = questionCard((await waitFor(main.api, 'transcript', () => true, { sessionId: id })).filter((i) => i.id !== card.id))!;
     await main.api.invoke('sessions.answer', { id, itemId: second.id, answer: null });
-    await waitFor(main.api, 'sessions', finished(id));
+    await waitFor(main.api, 'sessions', waitingOn(id, 'finished'));
 
     expect(elicitationResponses(machine)).toEqual([
       { action: 'accept', content: { target: 'production', regions: ['eu', 'us'], replicas: 3, confirm: true } },
@@ -158,7 +156,7 @@ describe("the agent's questions", () => {
     const main = await started(machine);
     const project = await main.api.invoke('projects.link', { path: checkout });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Add a button' });
-    await waitFor(main.api, 'sessions', asking(id));
+    await waitFor(main.api, 'sessions', waitingOn(id, 'question'));
 
     expect(await main.api.invoke('sessions.archive', { id })).toMatchObject({ archived: false, unsavedWork: { uncommitted: true } });
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.waitingReason === 'error'));

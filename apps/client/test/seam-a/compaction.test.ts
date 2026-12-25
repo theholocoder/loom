@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { Session, TranscriptItem } from '../../src/shared/api';
-import { agentReady, signedIn, startMain, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import type { TranscriptItem } from '../../src/shared/api';
+import { agentReady, signedIn, startMain, tempMachine, waitFor, waitingOn, type AcpTurn, type Machine } from './harness';
 
 const windows = process.platform === 'win32';
 
-const finished = (id: number) => (sessions: Session[]) => sessions.some((s) => s.id === id && s.status === 'waiting' && s.waitingReason === 'finished');
 const compactions = (items: TranscriptItem[]) => items.filter((i): i is Extract<TranscriptItem, { kind: 'compaction' }> => i.kind === 'compaction');
 
 const usage = (used: number) => ({ update: { sessionUpdate: 'usage_update', used, size: 200000 } });
@@ -29,13 +28,13 @@ async function started(machine: Machine, agent: string) {
   await waitFor(main.api, 'environments', agentReady(agent));
   const project = await main.api.invoke('projects.link', { path: checkout });
   const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent, prompt: 'Fix the total' });
-  await waitFor(main.api, 'sessions', finished(id));
+  await waitFor(main.api, 'sessions', waitingOn(id, 'finished'));
   return { main, machine, id };
 }
 
 async function transcriptAfter(main: Awaited<ReturnType<typeof started>>['main'], id: number, prompt: string) {
   await main.api.invoke('sessions.send', { id, prompt });
-  await waitFor(main.api, 'sessions', finished(id));
+  await waitFor(main.api, 'sessions', waitingOn(id, 'finished'));
   return waitFor(main.api, 'transcript', (items) => compactions(items).some((c) => c.status !== 'running'), { sessionId: id });
 }
 
@@ -77,7 +76,7 @@ describe('a compaction in an OpenCode Session', () => {
     await transcriptAfter(main, id, '/compact');
 
     await main.api.invoke('sessions.send', { id, prompt: 'Go on' });
-    await waitFor(main.api, 'sessions', finished(id));
+    await waitFor(main.api, 'sessions', waitingOn(id, 'finished'));
     const items = await waitFor(main.api, 'transcript', (all) => all.filter((i) => i.kind === 'agent').length === 2, { sessionId: id });
 
     expect(compactions(items)).toMatchObject([{ status: 'completed', before: 120000 }]);

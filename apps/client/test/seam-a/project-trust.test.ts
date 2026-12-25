@@ -2,8 +2,8 @@
 // doesn't), so these drive the Session service with an agent that does.
 import { describe, expect, it } from 'vitest';
 import type { AgentAdapter, AgentEvent, AgentSession, OpenOptions } from '../../src/main/agents/adapter';
-import type { Session, TranscriptItem } from '../../src/shared/api';
-import { signedIn, startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
+import type { TranscriptItem } from '../../src/shared/api';
+import { signedIn, startMain, tempDir, tempMachine, waitFor, waitingOn, type Machine } from './harness';
 
 class TrustAskingAgent implements AgentAdapter {
   readonly name = 'OpenCode';
@@ -40,8 +40,6 @@ class TrustAskingAgent implements AgentAdapter {
   }
 }
 
-const finished = (id: number) => (sessions: Session[]) => sessions.some((s) => s.id === id && s.status === 'waiting' && s.waitingReason === 'finished');
-const asking = (id: number) => (sessions: Session[]) => sessions.some((s) => s.id === id && s.status === 'waiting' && s.waitingReason === 'question');
 const trustCard = (items: TranscriptItem[]) => items.find((i): i is Extract<TranscriptItem, { kind: 'trust' }> => i.kind === 'trust');
 
 async function started(machine: Machine, agent: AgentAdapter, userDataDir: string) {
@@ -62,14 +60,14 @@ describe("trusting a Project's local files", () => {
 
     const first = await create(billing.id);
     const second = await create(billing.id);
-    await waitFor(main.api, 'sessions', asking(first.id));
-    await waitFor(main.api, 'sessions', asking(second.id));
+    await waitFor(main.api, 'sessions', waitingOn(first.id, 'question'));
+    await waitFor(main.api, 'sessions', waitingOn(second.id, 'question'));
     const card = trustCard(await waitFor(main.api, 'transcript', (list) => !!trustCard(list), { sessionId: first.id }))!;
     expect(card).toEqual({ kind: 'trust', id: 1, message: 'Trust the plugins in .opencode/?', state: 'asked' });
 
     await main.api.invoke('sessions.trust', { id: first.id, itemId: card.id, trusted: true });
-    await waitFor(main.api, 'sessions', finished(first.id));
-    await waitFor(main.api, 'sessions', finished(second.id));
+    await waitFor(main.api, 'sessions', waitingOn(first.id, 'finished'));
+    await waitFor(main.api, 'sessions', waitingOn(second.id, 'finished'));
     expect(agent.answers).toEqual([true, true]);
     for (const id of [first.id, second.id]) {
       const items = await waitFor(main.api, 'transcript', (list) => list.some((i) => i.kind === 'agent'), { sessionId: id });
@@ -78,11 +76,11 @@ describe("trusting a Project's local files", () => {
     await expect(main.api.invoke('sessions.trust', { id: first.id, itemId: card.id, trusted: false })).rejects.toThrow('no longer asking');
 
     const third = await create(billing.id);
-    await waitFor(main.api, 'sessions', finished(third.id));
+    await waitFor(main.api, 'sessions', waitingOn(third.id, 'finished'));
     await main.close();
     const again = await started(machine, agent, userDataDir);
     const fourth = await again.api.invoke('sessions.create', { projectId: billing.id, workingCopy: 'checkout', prompt: 'Fix the tests' });
-    await waitFor(again.api, 'sessions', finished(fourth.id));
+    await waitFor(again.api, 'sessions', waitingOn(fourth.id, 'finished'));
     for (const id of [third.id, fourth.id]) {
       const items = await waitFor(again.api, 'transcript', (list) => list.some((i) => i.kind === 'agent'), { sessionId: id });
       expect(trustCard(items)).toBeUndefined();
@@ -91,12 +89,12 @@ describe("trusting a Project's local files", () => {
 
     const shop = await again.api.invoke('projects.edit', { id: (await again.api.invoke('projects.link', { path: machine.gitRepo('shop') })).id, defaultAgent: 'OpenCode' });
     const other = await again.api.invoke('sessions.create', { projectId: shop.id, workingCopy: 'checkout', prompt: 'Fix the tests' });
-    await waitFor(again.api, 'sessions', asking(other.id));
+    await waitFor(again.api, 'sessions', waitingOn(other.id, 'question'));
     const asked = trustCard(await waitFor(again.api, 'transcript', (list) => !!trustCard(list), { sessionId: other.id }))!;
     await again.api.invoke('sessions.trust', { id: other.id, itemId: asked.id, trusted: false });
-    await waitFor(again.api, 'sessions', finished(other.id));
+    await waitFor(again.api, 'sessions', waitingOn(other.id, 'finished'));
     const last = await again.api.invoke('sessions.create', { projectId: shop.id, workingCopy: 'checkout', prompt: 'Fix the tests' });
-    await waitFor(again.api, 'sessions', finished(last.id));
+    await waitFor(again.api, 'sessions', waitingOn(last.id, 'finished'));
     expect(agent.answers).toEqual([true, true, true, true, false, false]);
   });
 
@@ -109,7 +107,7 @@ describe("trusting a Project's local files", () => {
     const sessions = [await create(), await create()];
     const cards = [];
     for (const { id } of sessions) {
-      await waitFor(main.api, 'sessions', asking(id));
+      await waitFor(main.api, 'sessions', waitingOn(id, 'question'));
       cards.push(trustCard(await waitFor(main.api, 'transcript', (list) => !!trustCard(list), { sessionId: id }))!);
     }
 
@@ -120,7 +118,7 @@ describe("trusting a Project's local files", () => {
     expect(first.status).toBe('fulfilled');
     expect(second).toMatchObject({ status: 'rejected', reason: { message: 'The agent is no longer asking this.' } });
     const later = await create();
-    await waitFor(main.api, 'sessions', finished(later.id));
+    await waitFor(main.api, 'sessions', waitingOn(later.id, 'finished'));
     expect(agent.answers).toEqual([true, true, true]);
   });
 });
