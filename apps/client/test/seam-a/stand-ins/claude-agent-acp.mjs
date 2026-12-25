@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { asker, released } from './acp-exchange.mjs';
 import { nextToolLessTurn } from './tool-less-turns.mjs';
 import { writeClaudeSkill, writeClaudeStep } from './claude-transcripts.mjs';
 
@@ -50,7 +50,7 @@ async function play(chunks, current) {
       send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: chunk } } } });
       continue;
     }
-    if (chunk.hold) await (current ? Promise.race([released(chunk.hold), current.stopped]) : released(chunk.hold));
+    if (chunk.hold) await (current ? Promise.race([released(scriptPath, chunk.hold), current.stopped]) : released(scriptPath, chunk.hold));
     if (current?.cancelled) break;
     if (chunk.update) update(chunk);
     const permission = chunk.permission && ask('session/request_permission', { sessionId: chunk.from ?? sessionId, toolCall: { status: 'pending', ...chunk.permission }, options: chunk.options ?? CLAUDE_OPTIONS });
@@ -94,24 +94,9 @@ function announceCommands() {
   send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'available_commands_update', availableCommands } } });
 }
 
-function released(name) {
-  const file = join(dirname(scriptPath), `release-${name}`);
-  return new Promise((resolve) => {
-    const check = () => (existsSync(file) ? resolve() : setTimeout(check, 20));
-    check();
-  });
-}
-
 let agent = 'default';
 let bypassAllowed = true;
-let nextRequestId = 1000;
-const responses = new Map();
-const ask = (method, params) =>
-  new Promise((resolve) => {
-    const id = nextRequestId++;
-    responses.set(id, resolve);
-    send({ id, method, params });
-  });
+const { ask, responses } = asker(send);
 
 function start(params) {
   const options = params._meta?.claudeCode?.options ?? {};
@@ -227,7 +212,7 @@ lines.on('line', async (line) => {
     send({ id, result: { configOptions: configOptions() } });
     announceCommands();
   } else if (method === 'session/set_config_option') {
-    if (script.holdConfig && params.configId !== 'mode') await released(script.holdConfig);
+    if (script.holdConfig && params.configId !== 'mode') await released(scriptPath, script.holdConfig);
     const { configId, value } = params;
     if (configId === 'model') {
       const model = models.find((m) => m.value === value);
@@ -259,10 +244,10 @@ lines.on('line', async (line) => {
     current.stopped = new Promise((resolve) => (current.stop = resolve));
     running = current;
     await play(turn.chunks ?? [], current);
-    if (!current.cancelled && turn.hold) await Promise.race([released(turn.hold), current.stopped]);
+    if (!current.cancelled && turn.hold) await Promise.race([released(scriptPath, turn.hold), current.stopped]);
     await current.steered;
     running = undefined;
-    if (!current.cancelled && turn.settling) await released(turn.settling);
+    if (!current.cancelled && turn.settling) await released(scriptPath, turn.settling);
     if (current.cancelled) return send({ id, result: { stopReason: 'cancelled' } });
     if (turn.tokens) record({ tokens: turn.tokens });
     if (turn.error) send({ id, error: { code: -32603, message: turn.error, ...(turn.errorData ? { data: turn.errorData } : {}) } });
@@ -271,12 +256,12 @@ lines.on('line', async (line) => {
     for (const { id: agent, tokens, model } of turn.records ?? []) record({ ...(agent === '$ROOT' ? {} : { agent }), tokens, model: model?.id });
   } else if (method === '_session/steering') {
     const steer = script.steers?.[steers++] ?? { chunks: [] };
-    if (steer.holdAnswer) await released(steer.holdAnswer);
+    if (steer.holdAnswer) await released(scriptPath, steer.holdAnswer);
     if (steer.error) return send({ id, error: { code: -32603, message: steer.error } });
     const current = running;
     if (!current && params._meta?.steering?.idleBehavior !== 'promptRequired') return send({ id, error: { code: -32603, message: 'claude-agent-acp stand-in: unscripted detached turn' } });
     if (current) current.steered = Promise.all([current.steered, play(steer.chunks ?? [], current)]);
-    if (steer.holdReply) await released(steer.holdReply);
+    if (steer.holdReply) await released(scriptPath, steer.holdReply);
     send({ id, result: current ? { outcome: 'injected' } : { outcome: 'promptRequired', reason: 'noRunningTurn' } });
   } else if (id !== undefined) {
     send({ id, error: { code: -32601, message: `claude-agent-acp stand-in: unscripted method ${method}` } });

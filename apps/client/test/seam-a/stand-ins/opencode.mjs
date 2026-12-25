@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { asker, released } from './acp-exchange.mjs';
 import { nextToolLessTurn } from './tool-less-turns.mjs';
 
 const [scriptPath, ...args] = process.argv.slice(2);
@@ -193,14 +194,7 @@ function acp() {
   let selection = { model: models[0], variant: undefined };
   let running;
   let cost = 0;
-  let nextRequestId = 1000;
-  const responses = new Map();
-  const ask = (method, params) =>
-    new Promise((resolve) => {
-      const id = nextRequestId++;
-      responses.set(id, resolve);
-      send({ id, method, params });
-    });
+  const { ask, responses } = asker(send);
   const announceCommands = () => {
     const availableCommands = [...(script.commands ?? []).map(({ name, description }) => ({ name, description: description ?? '' })), { name: 'compact', description: 'Compact the session' }];
     send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'available_commands_update', availableCommands } } });
@@ -225,7 +219,7 @@ function acp() {
         send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: chunk } } } });
         continue;
       }
-      if (chunk.hold) await (current ? Promise.race([released(chunk.hold), current.stopped]) : released(chunk.hold));
+      if (chunk.hold) await (current ? Promise.race([released(scriptPath, chunk.hold), current.stopped]) : released(scriptPath, chunk.hold));
       if (current?.cancelled) break;
       if (chunk.notify) notifyOf(chunk.notify);
       if (chunk.update) send({ method: 'session/update', params: { sessionId, update: chunk.update } });
@@ -283,7 +277,7 @@ function acp() {
     if (method === 'initialize') {
       send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {}, close: {}, fork: {} }, ...(script.acp?.images ? { promptCapabilities: { image: true } } : {}) }, authMethods: [] } });
     } else if (method === 'session/new') {
-      if (script.acp?.holdNew) await released(script.acp.holdNew);
+      if (script.acp?.holdNew) await released(scriptPath, script.acp.holdNew);
       sessionId = `ses_standin${process.pid}`;
       send({ id, result: { sessionId, configOptions: configOptions(models, selection) } });
       announceCommands();
@@ -312,7 +306,7 @@ function acp() {
       send({ id, result: { configOptions: configOptions(models, selection) } });
       announceCommands();
     } else if (method === 'session/set_config_option') {
-      if (script.acp?.holdConfig) await released(script.acp.holdConfig);
+      if (script.acp?.holdConfig) await released(scriptPath, script.acp.holdConfig);
       const { configId, value } = params;
       if (configId === 'model') {
         const model = models.find((m) => `${m.providerID}/${m.id}` === value);
@@ -346,7 +340,7 @@ function acp() {
       const current = { cancelled: false };
       current.stopped = new Promise((resolve) => (current.stop = resolve));
       running = current;
-      const hold = (name) => Promise.race([released(name), current.stopped]);
+      const hold = (name) => Promise.race([released(scriptPath, name), current.stopped]);
       let rejected = false;
       for (const text of turn.chunks ?? []) {
         if (rejected || current.cancelled) break;
@@ -448,12 +442,4 @@ function configOptions(models, { model, variant, mode }) {
       : []),
     ...(primaryAgents.length ? [{ id: 'mode', name: 'Session Mode', category: 'mode', type: 'select', currentValue: mode ?? primaryAgents[0].value, options: primaryAgents }] : []),
   ];
-}
-
-function released(name) {
-  const file = join(dirname(scriptPath), `release-${name}`);
-  return new Promise((resolve) => {
-    const check = () => (existsSync(file) ? resolve() : setTimeout(check, 20));
-    check();
-  });
 }
