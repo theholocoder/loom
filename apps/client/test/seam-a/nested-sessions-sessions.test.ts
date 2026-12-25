@@ -3,12 +3,11 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, session, signedIn, tempMachine, waitFor } from './harness';
 import type { SessionAskItem, TranscriptItem } from '../../src/shared/api';
-import { mcpEnv, loomTool, startSession, toolOutputs, turnDone, parentMachine, withNestedSessions } from './nested-sessions';
+import { elsewhere, mcpEnv, loomTool, startSession, toolOutputs, turnDone, parentMachine, withNestedSessions } from './nested-sessions';
 
 describe("Nested sessions' desktop Notifications", () => {
   it("are never shown for a Nested session, not even for an Approval request: only for the Session the user started", async () => {
     const question = { elicit: { message: 'Which currency?', toolCallId: 'call_q', requestedSchema: { type: 'object', properties: { q0: { type: 'string', title: 'Currency' } }, required: [] } } };
-    const elsewhere = { permission: { toolCallId: 'call_w', name: 'write', title: '/etc/hosts', kind: 'edit', locations: [{ path: '/etc/hosts' }], rawInput: { path: '/etc/hosts', content: 'hi\n' } } };
     const { machine, checkout } = parentMachine(
       {
         prompt: 'Redesign the checkout',
@@ -41,7 +40,6 @@ describe("Nested sessions' questions and Approval requests", () => {
 
   it("show in the Parent session's conversation too, naming the Session, answered once from either place, never by the Parent session's tools", async () => {
     const question = { elicit: { message: 'Which currency?', toolCallId: 'call_q', requestedSchema: { type: 'object', properties: { q0: { type: 'string', title: 'Currency' } }, required: [] } } };
-    const elsewhere = { permission: { toolCallId: 'call_w', name: 'write', title: '/etc/hosts', kind: 'edit', locations: [{ path: '/etc/hosts' }], rawInput: { path: '/etc/hosts', content: 'hi\n' } } };
     const { machine, checkout } = parentMachine(
       {
         prompt: 'Redesign the checkout',

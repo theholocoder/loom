@@ -4,7 +4,7 @@ import type { TranscriptItem } from '../../src/shared/api';
 import { DELEGATION_INSTRUCTIONS_MAX } from '../../src/shared/nested-sessions';
 import { DELEGATION_INSTRUCTIONS } from '../../src/main/sessions/delegation-instructions';
 import { TOOL_CALL_TIMEOUT_MS } from '../../src/main/sessions/nested-session-tools';
-import { DEFAULT_INSTRUCTIONS, mcpEnv, startSession, turnDone, parentMachine, withNestedSessions } from './nested-sessions';
+import { DEFAULT_INSTRUCTIONS, delegates, mcpEnv, startSession, turnDone, parentMachine, withNestedSessions } from './nested-sessions';
 
 const windows = process.platform === 'win32';
 
@@ -65,7 +65,6 @@ describe('the Nested sessions experiment', () => {
 describe('switching the experiment', () => {
   const pids = (machine: Machine) => [...new Set(machine.acpMessages().map((m) => m.pid))];
   const opened = (machine: Machine) => machine.acpMessages().filter((m) => ['session/new', 'session/resume', 'session/load'].includes(m.message.method!));
-  const delegates = (m: AcpMessage) => mcpEnv(m).some((v) => v.name === 'LOOM_NESTED_SESSIONS');
 
   it("restarts an idle agent at once on the same conversation, with the tools and instructions, keeping its working copy, branch and Approval mode", async () => {
     const { machine, checkout } = machineWith([{ chunks: ['On it.'] }], { resumedTurns: [{ chunks: [{ loomTool: { name: 'list_sessions' } }, 'Delegating now.'] }] });
