@@ -2,21 +2,12 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { type Project, type Session } from '../../src/shared/api';
+import { type Session } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { FakeMain } from './fake-main';
+import { billingApi } from './fixtures';
 
 afterEach(cleanup);
-
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 
 const worktreeSession: Session = {
   id: 7,
@@ -33,7 +24,7 @@ const worktreeSession: Session = {
 };
 
 function renderInfo(session: Session = worktreeSession, handlers: ConstructorParameters<typeof FakeMain>[1] = {}) {
-  const main = new FakeMain({ projects: [project], sessions: [session], settings: DEFAULT_SETTINGS }, handlers);
+  const main = new FakeMain({ projects: [billingApi], sessions: [session], settings: DEFAULT_SETTINGS }, handlers);
   render(
     <ApiProvider api={main}>
       <App />

@@ -7,6 +7,7 @@ import type { Project, Session } from '../../src/shared/api';
 import type { Schedule } from '../../src/shared/schedules';
 import { FakeMain, HIDDEN_PANELS } from './fake-main';
 import { openFromSidebar } from './sidebar';
+import { billingApi } from './fixtures';
 
 const WHOLE: Record<string, number> = { branch: 200, schedule: 100, 'merge-request': 230, changes: 130, issue: 60, usage: 100, sessions: 120, subagents: 100, servers: 80, commands: 160 };
 const COMPACT: Record<string, number> = { ...WHOLE, 'merge-request': 190, changes: 80 };
@@ -46,15 +47,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 const session: Session = {
   id: 7,
   projectId: 1,
@@ -80,7 +72,7 @@ const session: Session = {
 const nested: Session = { ...session, id: 8, title: 'Nested', parentId: 7, treeId: 7 } as Session;
 const schedule = { id: 3, name: 'Nightly triage', projectId: 1 } as Schedule;
 
-function renderStrip(width: number, s: Session = session, p: Project = project) {
+function renderStrip(width: number, s: Session = session, p: Project = billingApi) {
   stripWidth = width;
   const main = new FakeMain({ projects: [p], sessions: [s, nested], schedules: [schedule] });
   main.publish('panels', HIDDEN_PANELS, { sessionId: 7 });
@@ -167,7 +159,7 @@ describe("the Glance strip's +N chip", () => {
 
   it('closes on Esc when all it lists is the Background commands', () => {
     const { issue: _issue, mergeRequest: _mergeRequest, babysit: _babysit, scheduleId: _scheduleId, ...bare } = session;
-    renderStrip(440, bare, { ...project, checkout: { ...project.checkout, noGit: true }, forge: { state: 'unsupported', checking: false } as Project['forge'] });
+    renderStrip(440, bare, { ...billingApi, checkout: { ...billingApi.checkout, noGit: true }, forge: { state: 'unsupported', checking: false } as Project['forge'] });
     fireEvent.click(moreButton());
     expect(listed()).toEqual(['commands']);
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });

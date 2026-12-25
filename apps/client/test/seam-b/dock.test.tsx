@@ -3,10 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiProvider } from '../../src/renderer/api';
 import { idOnMachine } from '../../src/shared/machine-ids';
 import { TerminalView } from '../../src/renderer/TerminalView';
-import type { Project, Session, TerminalInfo } from '../../src/shared/api';
+import type { Session, TerminalInfo } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { renderApp } from './render-app';
+import { billingApi } from './fixtures';
 
 // jsdom has no layout for xterm: each screen is a stand-in that keeps what it
 // was given to show, and can be typed into.
@@ -53,15 +54,6 @@ afterEach(() => {
   screens.length = 0;
 });
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 const session = (id: number, title: string): Session => ({
   id,
   projectId: 1,
@@ -83,7 +75,7 @@ function fakeMain(sessions: Session[] = [login, billing]) {
   const opened = new Map<number, number>();
   const lists = new Map<number, TerminalInfo[]>();
   const main: FakeMain = new FakeMain(
-    { projects: [project], sessions },
+    { projects: [billingApi], sessions },
     {
       'terminals.open': ({ sessionId }) => {
         const number = (opened.get(sessionId) ?? 0) + 1;
@@ -315,7 +307,7 @@ describe('the dock', () => {
 
   it('says why when a terminal fails to open', async () => {
     const main = new FakeMain(
-      { projects: [project], sessions: [login] },
+      { projects: [billingApi], sessions: [login] },
       {
         'terminals.open': () => {
           throw new Error('Terminals need a Unix or WSL Environment; Native is native Windows.');

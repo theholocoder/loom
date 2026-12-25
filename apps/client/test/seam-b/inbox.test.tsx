@@ -5,6 +5,7 @@ import { FakeMain } from './fake-main';
 import { typeIn } from './prompt';
 import { settingsPage } from './settings-page';
 import { renderApp } from './render-app';
+import { loom } from './fixtures';
 
 afterEach(() => {
   cleanup();
@@ -13,15 +14,6 @@ afterEach(() => {
 
 const inbox = () => screen.getByRole('complementary', { name: 'Inbox' });
 
-const loom: Project = {
-  id: 1,
-  name: 'loom',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/loom' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'theholocoder/loom' },
-};
 const billing: Project = {
   id: 2,
   name: 'billing-api',

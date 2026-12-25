@@ -1,23 +1,15 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type Project, type Session } from '../../src/shared/api';
+import { type Session } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { DEFAULT_SESSION_PANELS, type LayoutSettings, type PanelAreaState, type SessionPanels } from '../../src/shared/panels';
 import { openFromSidebar } from './sidebar';
 import { FakeMain, HIDDEN_PANELS, SHOWN_PANELS } from './fake-main';
 import { renderApp } from './render-app';
+import { billingApi } from './fixtures';
 
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 const session: Session = {
   id: 7,
   projectId: 1,
@@ -34,7 +26,7 @@ const session: Session = {
 const other: Session = { ...session, id: 8, title: 'Fix billing', workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/fix-billing' } };
 
 function fakeMain({ side, layout, sessions = [session] }: { side?: Partial<PanelAreaState>; layout?: Partial<LayoutSettings>; sessions?: Session[] } = {}) {
-  const main = new FakeMain({ projects: [project], sessions, settings: { ...DEFAULT_SETTINGS, layout: { ...DEFAULT_SETTINGS.layout, ...layout } } });
+  const main = new FakeMain({ projects: [billingApi], sessions, settings: { ...DEFAULT_SETTINGS, layout: { ...DEFAULT_SETTINGS.layout, ...layout } } });
   if (side) main.publish('panels', { ...SHOWN_PANELS, side: { ...SHOWN_PANELS.side, ...side } }, { sessionId: session.id });
   return main;
 }
@@ -53,7 +45,7 @@ const press = (key: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(d
 
 describe('the Side area', () => {
   it('stays hidden on a new Session until the user asks for it, Changes then shown', () => {
-    const main = new FakeMain({ projects: [project], sessions: [session] });
+    const main = new FakeMain({ projects: [billingApi], sessions: [session] });
     main.publish('panels', DEFAULT_SESSION_PANELS, { sessionId: session.id });
     renderApp(main);
     openSession();
@@ -99,7 +91,7 @@ describe('the Side area', () => {
 
   it('goes back to what main holds when it refuses a change', async () => {
     const main = new FakeMain(
-      { projects: [project], sessions: [session] },
+      { projects: [billingApi], sessions: [session] },
       {
         'sessions.setPanels': () => {
           throw new Error('database is locked');

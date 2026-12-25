@@ -5,6 +5,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session, SubscriptionLimits } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
+import { billingApi } from './fixtures';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -20,15 +21,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'Claude Code',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'no-remote', checking: false },
-};
+const project: Project = { ...billingApi, defaultAgent: 'Claude Code', forge: { state: 'no-remote', checking: false } };
 const native = { id: 'native', label: 'Native', state: 'connected' as const, bridge: { protocolVersion: 1, version: '0.1.0', os: 'linux', arch: 'x64', home: '/home/dev' } };
 const session: Session = {
   id: 7,

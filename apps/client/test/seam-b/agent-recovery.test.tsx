@@ -5,18 +5,11 @@ import { ApiProvider } from '../../src/renderer/api';
 import { type Project, type Session } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { FakeMain } from './fake-main';
+import { billingApi } from './fixtures';
 
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'Claude Code',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
+const project: Project = { ...billingApi, defaultAgent: 'Claude Code' };
 
 const cart: Session = {
   id: 8,

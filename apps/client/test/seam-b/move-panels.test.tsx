@@ -1,10 +1,11 @@
 import { cleanup, createEvent, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Project, Session, TerminalInfo } from '../../src/shared/api';
+import type { Session, TerminalInfo } from '../../src/shared/api';
 import type { SessionPanels } from '../../src/shared/panels';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { renderApp } from './render-app';
+import { billingApi } from './fixtures';
 
 const screens = vi.hoisted(() => [] as FakeScreen[]);
 interface FakeScreen {
@@ -49,15 +50,6 @@ afterEach(() => {
   screens.length = 0;
 });
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 const session = (id: number, title: string): Session => ({
   id,
   projectId: 1,
@@ -79,7 +71,7 @@ function fakeMain(sessions: Session[] = [login, billing], handlers: NonNullable<
   const opened = new Map<number, number>();
   const lists = new Map<number, TerminalInfo[]>();
   const main: FakeMain = new FakeMain(
-    { projects: [project], sessions },
+    { projects: [billingApi], sessions },
     {
       'terminals.open': ({ sessionId }) => {
         const number = (opened.get(sessionId) ?? 0) + 1;

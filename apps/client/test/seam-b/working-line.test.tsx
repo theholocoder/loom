@@ -2,9 +2,10 @@ import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { AgentRun, EnvironmentStatus, Project, Session, TranscriptItem } from '../../src/shared/api';
+import type { AgentRun, EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
+import { billingApi } from './fixtures';
 
 const conversationRenders = vi.hoisted(() => ({ count: 0 }));
 vi.mock('../../src/renderer/MessageTimes', async (importOriginal) => {
@@ -30,15 +31,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 const working: Session = {
   id: 7,
   projectId: 1,
@@ -56,7 +48,7 @@ const approval: TranscriptItem = { kind: 'approval', id: 1, title: 'push', tool:
 const question: TranscriptItem = { kind: 'question', id: 1, message: 'Which one?', fields: [], state: 'asked' };
 
 function openSession(session: Session = working, environments: EnvironmentStatus[] = []) {
-  const main = new FakeMain({ projects: [project], sessions: [session, other], environments });
+  const main = new FakeMain({ projects: [billingApi], sessions: [session, other], environments });
   main.publish('transcript', [asked], { sessionId: session.id });
   runs(main);
   render(

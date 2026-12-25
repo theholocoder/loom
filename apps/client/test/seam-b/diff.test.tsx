@@ -5,10 +5,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import { WATCH_INTERVAL_MS, WIDE_CHANGES_PX } from '../../src/renderer/Changes';
-import { type DiffFile, type DiffScope, type DiffSummary, type Project, type Session } from '../../src/shared/api';
+import { type DiffFile, type DiffScope, type DiffSummary, type Session } from '../../src/shared/api';
 import { DEFAULT_SETTINGS, type SettingsChange } from '../../src/shared/settings';
 import { FakeMain, HIDDEN_PANELS } from './fake-main';
 import { typeIn } from './prompt';
+import { billingApi } from './fixtures';
 
 type DiffProps = {
   patch: string;
@@ -37,15 +38,6 @@ vi.mock('@pierre/diffs/react', () => ({
 
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 const session: Session = {
   id: 7,
   projectId: 1,
@@ -88,7 +80,7 @@ const hideChanges = showChanges;
 
 function fakeMain(result: DiffSummary = summary, s: Session = session, settings = DEFAULT_SETTINGS) {
   return new FakeMain(
-    { projects: [project], sessions: [s], settings },
+    { projects: [billingApi], sessions: [s], settings },
     {
       'sessions.diff': ({ scope }) => (result.available ? { ...result, files: result.files.filter((f) => inScope(f, scope)) } : result),
       'sessions.diffFile': ({ path }) => ({ text: text(path), truncated: false }),
@@ -175,7 +167,7 @@ describe('the Changes view', () => {
     let uncommitted = (_: DiffSummary) => {};
     const main = renderOpen(
       new FakeMain(
-        { projects: [project], sessions: [session], settings: DEFAULT_SETTINGS },
+        { projects: [billingApi], sessions: [session], settings: DEFAULT_SETTINGS },
         {
           'sessions.diff': ({ scope }) => (scope === 'uncommitted' ? new Promise<DiffSummary>((resolve) => (uncommitted = resolve)) : { ...summary, files: files.slice(0, 2) }),
           'sessions.diffFile': ({ path }) => ({ text: text(path), truncated: false }),
@@ -197,7 +189,7 @@ describe('the Changes view', () => {
     let listed = files.slice(0, 2);
     const main = renderOpen(
       new FakeMain(
-        { projects: [project], sessions: [session], settings: DEFAULT_SETTINGS },
+        { projects: [billingApi], sessions: [session], settings: DEFAULT_SETTINGS },
         {
           'sessions.diff': () => {
             const now = listed;
@@ -258,7 +250,7 @@ describe('the Changes view', () => {
 
   it('shows why the diff could not be worked out, still offering the uncommitted changes', async () => {
     const main = new FakeMain(
-      { projects: [project], sessions: [session], settings: DEFAULT_SETTINGS },
+      { projects: [billingApi], sessions: [session], settings: DEFAULT_SETTINGS },
       {
         'sessions.diff': ({ scope }) => {
           if (scope === 'uncommitted') return { available: true, readOnly: false, base: 'HEAD', files: [files[1]!] };
@@ -299,7 +291,7 @@ describe('the Changes view', () => {
     try {
       let fingerprint = 'one';
       const main = new FakeMain(
-        { projects: [project], sessions: [session], settings: DEFAULT_SETTINGS },
+        { projects: [billingApi], sessions: [session], settings: DEFAULT_SETTINGS },
         {
           'sessions.diff': () => summary,
           'sessions.diffFile': ({ path }) => ({ text: text(path), truncated: false }),
@@ -347,7 +339,7 @@ describe('a file\'s diff', () => {
   const oneFile = (file: DiffFile, diff: { text: string; truncated: boolean }, settings = DEFAULT_SETTINGS) =>
     renderOpen(
       new FakeMain(
-        { projects: [project], sessions: [session], settings },
+        { projects: [billingApi], sessions: [session], settings },
         {
           'sessions.diff': () => ({ ...summary, files: [file] }),
           'sessions.diffFile': () => diff,
@@ -503,7 +495,7 @@ describe('remembering how the diffs are laid out', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     renderOpen(
       new FakeMain(
-        { projects: [project], sessions: [session], settings: DEFAULT_SETTINGS },
+        { projects: [billingApi], sessions: [session], settings: DEFAULT_SETTINGS },
         {
           'sessions.diff': () => summary,
           'sessions.diffFile': ({ path }) => ({ text: text(path), truncated: false }),
@@ -584,7 +576,7 @@ describe('the tree of changed files', () => {
     let listed = changes;
     let fingerprint = 'one';
     const main = new FakeMain(
-      { projects: [project], sessions: [session], settings: DEFAULT_SETTINGS },
+      { projects: [billingApi], sessions: [session], settings: DEFAULT_SETTINGS },
       {
         'sessions.diff': () => ({ ...summary, files: listed }),
         'sessions.diffFile': ({ path }) => ({ text: text(path), truncated: false }),
@@ -769,7 +761,7 @@ describe("the diff's base", () => {
     let base = { base: 'origin/main', baseSource: 'default' as const };
     const main = renderOpen(
       new FakeMain(
-        { projects: [project], sessions: [session], settings: DEFAULT_SETTINGS },
+        { projects: [billingApi], sessions: [session], settings: DEFAULT_SETTINGS },
         {
           'sessions.diff': () => ({ ...summary, ...base }),
           'sessions.diffFile': ({ path }) => ({ text: text(path), truncated: false }),
@@ -892,7 +884,7 @@ describe('commenting on the diff', () => {
     let patch = text(loginTs);
     const main = await open(
       new FakeMain(
-        { projects: [project], sessions: [session], settings: DEFAULT_SETTINGS },
+        { projects: [billingApi], sessions: [session], settings: DEFAULT_SETTINGS },
         { 'sessions.diff': () => ({ ...summary, files: [files[0]!] }), 'sessions.diffFile': () => ({ text: patch, truncated: false }) },
       ),
     );
@@ -992,7 +984,7 @@ describe('commenting on the diff', () => {
     const patch = `diff --git a/${loginTs} b/${loginTs}\n--- a/${loginTs}\n+++ b/${loginTs}\n@@ -50,3 +45,3 @@\n-gone\n-also gone\n+here\n context\n`;
     await open(
       new FakeMain(
-        { projects: [project], sessions: [session], settings: DEFAULT_SETTINGS },
+        { projects: [billingApi], sessions: [session], settings: DEFAULT_SETTINGS },
         { 'sessions.diff': () => ({ ...summary, files: [files[0]!] }), 'sessions.diffFile': () => ({ text: patch, truncated: false }) },
       ),
     );
@@ -1021,7 +1013,7 @@ describe('commenting on the diff', () => {
   it('keeps the chips when the send fails', async () => {
     await open(
       new FakeMain(
-        { projects: [project], sessions: [session], settings: DEFAULT_SETTINGS },
+        { projects: [billingApi], sessions: [session], settings: DEFAULT_SETTINGS },
         {
           'sessions.diff': () => summary,
           'sessions.diffFile': ({ path }) => ({ text: text(path), truncated: false }),

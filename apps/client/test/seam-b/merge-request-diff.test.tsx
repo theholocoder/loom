@@ -6,6 +6,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { MergeRequestDetails, MergeRequestDiff, Project, Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
+import { billingApi } from './fixtures';
 
 type DiffProps = { patch: string; options: { onGutterUtilityClick?: (range: SelectedLineRange) => void } };
 const drawn = vi.hoisted(() => new Map<string, DiffProps>());
@@ -27,15 +28,7 @@ afterEach(() => {
   drawn.clear();
 });
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', host: 'github.com', repository: 'acme/billing-api' },
-};
+const project: Project = { ...billingApi, forge: { state: 'available', checking: false, kind: 'github', host: 'github.com', repository: 'acme/billing-api' } };
 const url = 'https://github.com/acme/billing-api/pull/40';
 const session: Session = {
   id: 7,

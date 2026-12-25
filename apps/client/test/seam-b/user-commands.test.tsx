@@ -3,22 +3,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import { shellQuoted } from '../../src/renderer/command-line';
-import type { Project, Session, TranscriptItem, UserCommandItem } from '../../src/shared/api';
+import type { Session, TranscriptItem, UserCommandItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { promptText, typeIn } from './prompt';
 import { openFromSidebar } from './sidebar';
+import { billingApi } from './fixtures';
 
 afterEach(cleanup);
-
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 
 const finished: Session = {
   id: 7,
@@ -43,7 +34,7 @@ const ran = (id: number, command: string, more: Partial<UserCommandItem> = {}): 
 });
 
 function open(session: Session = finished, items: TranscriptItem[] = [], handlers: ConstructorParameters<typeof FakeMain>[1] = {}) {
-  const main = new FakeMain({ projects: [project], sessions: [session] }, handlers);
+  const main = new FakeMain({ projects: [billingApi], sessions: [session] }, handlers);
   main.publish('transcript', items, { sessionId: session.id });
   render(
     <ApiProvider api={main}>

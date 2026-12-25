@@ -2,22 +2,13 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { Branches, EnvironmentStatus, Project, Session, TranscriptItem } from '../../src/shared/api';
+import type { Branches, EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { startNewSession } from './new-session';
 import { promptText, typeIn } from './prompt';
+import { loom } from './fixtures';
 
 afterEach(cleanup);
-
-const loom: Project = {
-  id: 1,
-  name: 'loom',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/loom' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'theholocoder/loom' },
-};
 
 const native: EnvironmentStatus = { id: 'native', label: 'Native', state: 'connected', agents: [{ name: 'OpenCode', state: 'ready', checking: false }, { name: 'Claude Code', state: 'ready', checking: false }] } as EnvironmentStatus;
 

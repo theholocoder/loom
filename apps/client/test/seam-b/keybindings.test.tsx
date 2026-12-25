@@ -2,23 +2,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { type Project, type Session } from '../../src/shared/api';
+import { type Session } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import type { KeybindingSettings } from '../../src/shared/shortcuts';
 import { settingsPage } from './settings-page';
 import { FakeMain } from './fake-main';
+import { billingApi } from './fixtures';
 
 afterEach(cleanup);
-
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 
 function session(id: number): Session {
   return {
@@ -36,7 +27,7 @@ function session(id: number): Session {
 }
 
 function renderApp(keybindings?: KeybindingSettings) {
-  const main = new FakeMain({ projects: [project], sessions: [session(1), session(2)], ...(keybindings ? { settings: { ...DEFAULT_SETTINGS, keybindings } } : {}) });
+  const main = new FakeMain({ projects: [billingApi], sessions: [session(1), session(2)], ...(keybindings ? { settings: { ...DEFAULT_SETTINGS, keybindings } } : {}) });
   render(
     <ApiProvider api={main}>
       <App />

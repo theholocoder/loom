@@ -2,12 +2,13 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { type Project, type Session, type TranscriptItem } from '../../src/shared/api';
+import { type Session, type TranscriptItem } from '../../src/shared/api';
 import { replyPrompt } from '../../src/shared/quotes';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { fakeScrolling, recordScrollsIntoView, type FakeScrolling } from './scrolling';
+import { billingApi } from './fixtures';
 
 let scrolled: Element[] = [];
 beforeEach(() => {
@@ -15,15 +16,6 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 const session: Session = {
   id: 7,
   projectId: 1,
@@ -45,7 +37,7 @@ function conversationOf(turns: number): TranscriptItem[] {
 }
 
 function openSession(transcript: TranscriptItem[]) {
-  const main = new FakeMain({ projects: [project], sessions: [session], settings: DEFAULT_SETTINGS });
+  const main = new FakeMain({ projects: [billingApi], sessions: [session], settings: DEFAULT_SETTINGS });
   main.publish('transcript', transcript, { sessionId: session.id });
   render(
     <ApiProvider api={main}>

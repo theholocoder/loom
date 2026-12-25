@@ -7,18 +7,11 @@ import { FakeMain } from './fake-main';
 import { settingsPage } from './settings-page';
 import { typeIn } from './prompt';
 import { renderApp } from './render-app';
+import { billingApi } from './fixtures';
 
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'Claude Code',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'no-remote', checking: false },
-};
+const project: Project = { ...billingApi, defaultAgent: 'Claude Code', forge: { state: 'no-remote', checking: false } };
 
 const environment = (agents: AgentStatus[]): EnvironmentStatus => ({ id: 'native', label: 'Native', state: 'connected', shellEnvironment: 'interactive', agents });
 const openCode: AgentStatus = { name: 'OpenCode', state: 'signed-out', checking: false, version: '2.4.2', path: '/usr/bin/opencode' };

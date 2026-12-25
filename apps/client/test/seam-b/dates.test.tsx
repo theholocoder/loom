@@ -2,11 +2,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { type Project, type Session, type Settings } from '../../src/shared/api';
+import { type Session, type Settings } from '../../src/shared/api';
 import { Dates } from '../../src/shared/dates';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { settingsPage } from './settings-page';
 import { FakeMain } from './fake-main';
+import { loom } from './fixtures';
 
 const NOW = new Date(2026, 10, 11, 10, 42).getTime();
 const HOUR = 3_600_000;
@@ -16,16 +17,6 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
-
-const loom: Project = {
-  id: 1,
-  name: 'loom',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/loom' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'theholocoder/loom' },
-};
 
 let nextId = 1;
 function session(change: Partial<Session> = {}): Session {

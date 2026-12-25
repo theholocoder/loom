@@ -5,21 +5,14 @@ import { Dates, ownLocale } from '../../src/shared/dates';
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
 import { renderApp } from './render-app';
+import { billingApi } from './fixtures';
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
 
-const gitlab: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'gitlab', repository: 'acme/billing-api' },
-};
+const gitlab: Project = { ...billingApi, forge: { state: 'available', checking: false, kind: 'gitlab', repository: 'acme/billing-api' } };
 const url = 'https://gitlab.com/acme/billing-api/-/merge_requests/12';
 
 function session(fields: Partial<Session> = {}): Session {

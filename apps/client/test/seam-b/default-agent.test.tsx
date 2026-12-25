@@ -7,17 +7,14 @@ import { FakeMain } from './fake-main';
 import { settingsPage } from './settings-page';
 import { typeIn } from './prompt';
 import { renderApp } from './render-app';
+import { billingApi } from './fixtures';
 
 afterEach(cleanup);
 
 const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
+  ...billingApi,
   defaultAgent: 'Claude Code',
   defaultModel: { model: 'claude-fable-5-2', effort: 'high' },
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
   forge: { state: 'no-remote', checking: false },
 };
 

@@ -1,8 +1,9 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Project, Session, TranscriptItem } from '../../src/shared/api';
+import type { Session, TranscriptItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { renderApp } from './render-app';
+import { billingApi } from './fixtures';
 
 let now = 1_000_000;
 beforeEach(() => {
@@ -15,16 +16,6 @@ afterEach(() => {
 });
 const later = (ms: number) => {
   now += ms;
-};
-
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
 };
 
 function session(id: number, fields: Partial<Session> = {}): Session {
@@ -54,7 +45,7 @@ const toast = () => screen.queryByRole('group', { name: 'What was done' });
 
 describe('Escape in the composer', () => {
   it('moves the focus out of it, to the conversation, where j works again at once', () => {
-    renderApp(new FakeMain({ projects: [project], sessions: [session(1), session(2)] }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions: [session(1), session(2)] }));
     press('j', document.body);
     expect(openSessionTitle()).toBe('Session 1');
     prompt().focus();
@@ -70,7 +61,7 @@ describe('Escape in the composer', () => {
 
 describe('bare-letter shortcuts just after typing', () => {
   it('are ignored for a moment after a text field loses the focus, and while the typing goes on', () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [session(1), session(2)] }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [session(1), session(2)] }));
     press('j', document.body);
     prompt().focus();
     typeKeys('fix th');
@@ -96,7 +87,7 @@ describe('a composer that disables while it has the focus', () => {
   const approval: TranscriptItem = { kind: 'approval', id: 2, toolCallId: 'call_sh', title: 'git push', tool: 'shell', detail: 'git push --force', category: 'otherPush', state: 'asked' };
 
   it('leaves the focus on the Approval request waiting, so what is typed next archives nothing', async () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [session(1)] }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [session(1)] }));
     main.publish('transcript', [{ kind: 'user', id: 1, text: 'Ship it' }], { sessionId: 1 });
     press('j', document.body);
     act(() => main.publish('sessions', [session(1, { status: 'working', waitingReason: undefined })]));
@@ -132,7 +123,7 @@ describe('single-key shortcuts on a Session waiting on an answer', () => {
     ['an Approval request', approval, 'approval'],
     ['a question', question, 'question'],
   ] as const)('e archives nothing while it waits on %s, which stays unanswered', (_, asked, waitingReason) => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [session(1, { waitingReason })] }, { 'sessions.archive': () => ({ archived: true }) }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [session(1, { waitingReason })] }, { 'sessions.archive': () => ({ archived: true }) }));
     main.publish('transcript', [{ kind: 'user', id: 1, text: 'Ship it' }, asked], { sessionId: 1 });
     press('j', document.body);
     later(2000);
@@ -149,7 +140,7 @@ describe('single-key shortcuts on a Session waiting on an answer', () => {
 
 describe('u on an archived Session', () => {
   it('does nothing, as the menus have it', async () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [session(1)] }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [session(1)] }));
     press('j', document.body);
     act(() => main.publish('sessions', [session(1, { status: 'archived', waitingReason: undefined })]));
     expect(openSessionTitle()).toBe('Session 1');
@@ -161,7 +152,7 @@ describe('u on an archived Session', () => {
   });
 
   it('says nothing was marked when it was archived meanwhile, main refusing', async () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [session(1)] }, { 'sessions.setUnread': () => false }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [session(1)] }, { 'sessions.setUnread': () => false }));
     press('j', document.body);
 
     await act(async () => press('u', document.body));
@@ -173,7 +164,7 @@ describe('u on an archived Session', () => {
 
 describe('the Undo toast', () => {
   it('follows Archive, and its Undo brings the Session back', async () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [session(1)] }, { 'sessions.archive': () => ({ archived: true }) }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [session(1)] }, { 'sessions.archive': () => ({ archived: true }) }));
     press('j', document.body);
 
     press('e');
@@ -185,7 +176,7 @@ describe('the Undo toast', () => {
   });
 
   it('follows Mark unread, and Ctrl+Z undoes it outside a text field', async () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [session(1)] }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [session(1)] }));
     press('j', document.body);
 
     press('u');
@@ -199,7 +190,7 @@ describe('the Undo toast', () => {
   });
 
   it('keeps an Archive to undo after a later action with Undo, each undone in turn, the latest first', async () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [session(1), session(2)] }, { 'sessions.archive': () => ({ archived: true }) }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [session(1), session(2)] }, { 'sessions.archive': () => ({ archived: true }) }));
     press('j', document.body);
     press('e');
     await waitFor(() => expect(toast()?.textContent).toContain('Archived “Session 1”'));
@@ -220,7 +211,7 @@ describe('the Undo toast', () => {
   it('says why an Undo failed', async () => {
     renderApp(
       new FakeMain(
-        { projects: [project], sessions: [session(1)] },
+        { projects: [billingApi], sessions: [session(1)] },
         {
           'sessions.archive': () => ({ archived: true }),
           'sessions.unarchive': () => {
@@ -242,7 +233,7 @@ describe('the Undo toast', () => {
   it('closes on its own after a while, or with Dismiss', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
-      renderApp(new FakeMain({ projects: [project], sessions: [session(1)] }));
+      renderApp(new FakeMain({ projects: [billingApi], sessions: [session(1)] }));
       press('j', document.body);
       press('u');
       await act(async () => {});

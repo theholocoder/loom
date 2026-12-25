@@ -1,23 +1,14 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type LeftoverWorktree, type Project, type Session, type TranscriptItem } from '../../src/shared/api';
+import { type LeftoverWorktree, type Session, type TranscriptItem } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { FakeMain } from './fake-main';
 import { settingsPage } from './settings-page';
 import { promptText, typeIn } from './prompt';
 import { renderApp } from './render-app';
+import { billingApi } from './fixtures';
 
 afterEach(cleanup);
-
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 
 const archived: Session = {
   id: 7,
@@ -34,7 +25,7 @@ const archived: Session = {
 };
 
 function openArchived(handlers: ConstructorParameters<typeof FakeMain>[1] = {}): FakeMain {
-  const main = renderApp(new FakeMain({ projects: [project], sessions: [archived], settings: DEFAULT_SETTINGS }, handlers));
+  const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [archived], settings: DEFAULT_SETTINGS }, handlers));
   const inbox = within(screen.getByRole('complementary', { name: 'Inbox' }));
   fireEvent.click(inbox.getByRole('button', { name: 'Archived' }));
   fireEvent.click(inbox.getByRole('button', { name: archived.title }));
@@ -232,7 +223,7 @@ describe('Settings: Git', () => {
   });
 
   it('removes a leftover worktree when told to', async () => {
-    const main = new FakeMain({ projects: [project] });
+    const main = new FakeMain({ projects: [billingApi] });
     main.publish('leftoverWorktrees', [leftover]);
     openSettings(main, 'Git');
     const row = within(screen.getByRole('listitem', { name: leftover.path }));
@@ -244,7 +235,7 @@ describe('Settings: Git', () => {
 
   it('asks before discarding unsaved work', async () => {
     const unsavedWork = { uncommitted: true, unpushedCommits: 0, detached: false };
-    const main = new FakeMain({ projects: [project] }, { 'worktrees.removeLeftover': ({ discard }) => (discard ? { removed: true } : { removed: false, unsavedWork }) });
+    const main = new FakeMain({ projects: [billingApi] }, { 'worktrees.removeLeftover': ({ discard }) => (discard ? { removed: true } : { removed: false, unsavedWork }) });
     main.publish('leftoverWorktrees', [leftover]);
     openSettings(main, 'Git');
     const row = within(screen.getByRole('listitem', { name: leftover.path }));
@@ -257,7 +248,7 @@ describe('Settings: Git', () => {
   });
 
   it('says once that Loom found some, Review opening them in Settings', async () => {
-    const main = renderApp(new FakeMain({ projects: [project] }));
+    const main = renderApp(new FakeMain({ projects: [billingApi] }));
     act(() => main.publish('leftoverWorktrees', [leftover, { ...leftover, path: `${leftover.path}-2` }]));
 
     const toast = within(screen.getByRole('group', { name: 'What was done' }));
@@ -274,7 +265,7 @@ describe('what Loom cleaned up on its own', () => {
   const toast = () => within(screen.getByRole('group', { name: 'What was done' }));
 
   it('says which Session it archived, Open showing it', () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [archived], settings: DEFAULT_SETTINGS }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [archived], settings: DEFAULT_SETTINGS }));
     act(() => main.publish('cleanupNotice', { kind: 'auto-archived', sessionIds: [7], days: 7 }));
 
     expect(toast().getByText('Loom archived “Fix login”, left Waiting for 7 days.')).toBeTruthy();
@@ -284,7 +275,7 @@ describe('what Loom cleaned up on its own', () => {
   });
 
   it('counts the Sessions when it archived several', () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [archived, waiting], settings: DEFAULT_SETTINGS }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [archived, waiting], settings: DEFAULT_SETTINGS }));
     act(() => main.publish('cleanupNotice', { kind: 'auto-archived', sessionIds: [7, 8], days: 1 }));
 
     expect(toast().getByText('Loom archived 2 Sessions, left Waiting for a day.')).toBeTruthy();
@@ -292,7 +283,7 @@ describe('what Loom cleaned up on its own', () => {
   });
 
   it('says it deleted a merged branch', () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [archived], settings: DEFAULT_SETTINGS }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [archived], settings: DEFAULT_SETTINGS }));
     act(() => main.publish('cleanupNotice', { kind: 'branch-deleted', sessionId: 7, branch: 'loom/fix-login' }));
 
     expect(toast().getByText('Loom deleted the merged branch loom/fix-login.')).toBeTruthy();

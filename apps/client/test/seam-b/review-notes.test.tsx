@@ -6,6 +6,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { DiffFile, DiffSummary, MergeRequestDetails, MergeRequestDiff, Project, ReviewThread, Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
+import { billingApi } from './fixtures';
 
 type Handlers = NonNullable<ConstructorParameters<typeof FakeMain>[1]>;
 
@@ -31,15 +32,7 @@ afterEach(() => {
   drawn.clear();
 });
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', host: 'github.com', repository: 'acme/billing-api' },
-};
+const project: Project = { ...billingApi, forge: { state: 'available', checking: false, kind: 'github', host: 'github.com', repository: 'acme/billing-api' } };
 const url = 'https://github.com/acme/billing-api/pull/40';
 const currency = 'src/currency.ts';
 const thread: ReviewThread = {

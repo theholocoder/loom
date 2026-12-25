@@ -6,21 +6,14 @@ import type { Branches, ForgeAccount, MergeRequestDetails, MyMergeRequest, MyMer
 import { FakeMain } from './fake-main';
 import { newSessionButton, pickedProject } from './new-session';
 import { promptText, typeIn } from './prompt';
+import { loom } from './fixtures';
 
 afterEach(cleanup);
 
 const github: ForgeAccount = { kind: 'github', host: 'github.com', user: 'octocat', environmentId: 'native' };
 const gitlab: ForgeAccount = { kind: 'gitlab', host: 'gitlab.example.org', user: 'octocat', environmentId: 'native' };
 
-const project: Project = {
-  id: 1,
-  name: 'loom',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/loom' },
-  forge: { state: 'available', checking: false, kind: 'github', host: 'github.com', repository: 'theholocoder/loom' },
-};
+const project: Project = { ...loom, forge: { state: 'available', checking: false, kind: 'github', host: 'github.com', repository: 'theholocoder/loom' } };
 
 const mergeRequest = (over: Partial<MyMergeRequest> & Pick<MyMergeRequest, 'number' | 'title'>): MyMergeRequest => ({
   account: github,

@@ -1,22 +1,13 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { ArchiveProgress, Project, Session } from '../../src/shared/api';
+import type { ArchiveProgress, Session } from '../../src/shared/api';
 import { withDetails } from '../../src/shared/errors';
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
 import { renderApp } from './render-app';
+import { billingApi } from './fixtures';
 
 afterEach(cleanup);
-
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 
 const done: Session = {
   id: 8,
@@ -46,7 +37,7 @@ const header = () => within(screen.getByRole('region', { name: 'Session header' 
 
 describe('a Session being archived', () => {
   it("shows the step running and its count on its card's second line, with no spinner before it, in place of its branch", () => {
-    renderApp(new FakeMain({ projects: [project], sessions: [archiving()] }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions: [archiving()] }));
 
     const line = card().querySelector('.l2')!;
     expect(line.textContent).toBe('Removing the worktree…3/4');
@@ -55,7 +46,7 @@ describe('a Session being archived', () => {
   });
 
   it('spins its status badge, fills a hairline in one part per step and lists every step in its tooltip', () => {
-    renderApp(new FakeMain({ projects: [project], sessions: [archiving()] }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions: [archiving()] }));
 
     expect(within(within(card()).getByTitle('billing-api')).getByRole('img', { name: 'Archiving' }).querySelector('.spin')).not.toBeNull();
     expect([...card().querySelectorAll('.archive-bar i')].map((part) => part.className)).toEqual(['done', 'done', 'now', '']);
@@ -64,7 +55,7 @@ describe('a Session being archived', () => {
   });
 
   it('has no hover actions meanwhile, its badge the one spinner, its time showing as usual', () => {
-    renderApp(new FakeMain({ projects: [project], sessions: [archiving()] }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions: [archiving()] }));
 
     expect(card().querySelector('.hover-actions')).toBeNull();
     expect(within(card()).queryByRole('button', { name: 'Archiving' })).toBeNull();
@@ -73,7 +64,7 @@ describe('a Session being archived', () => {
   });
 
   it("shows the step running in the open Session's header, beside a disabled spinner, archiving from e or the palette alike", async () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [done] }, { 'sessions.archive': () => new Promise(() => {}) }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [done] }, { 'sessions.archive': () => new Promise(() => {}) }));
     openFromSidebar(done.title);
 
     fireEvent.keyDown(document.body, { key: 'e' });
@@ -88,7 +79,7 @@ describe('a Session being archived', () => {
   });
 
   it('says it is being archived when e asks again, archiving nothing more', async () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [archiving()] }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [archiving()] }));
     openFromSidebar(done.title);
 
     fireEvent.keyDown(document.body, { key: 'e' });
@@ -98,7 +89,7 @@ describe('a Session being archived', () => {
   });
 
   it('collapses out of the Inbox once archived, keeping its place meanwhile, then goes to Archived', () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [archiving(), other] }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [archiving(), other] }));
     expect(inboxCards().map((c) => c.getAttribute('aria-label'))).toEqual([other.title, done.title]);
 
     act(() => main.publish('sessions', [{ ...archiving({ done: STEPS.length }), status: 'archived', waitingReason: undefined, updatedAt: 9_000 }, other]));
@@ -115,14 +106,14 @@ describe('a Session being archived', () => {
 
   it('keeps its pinned place at the top of the Inbox until archiving is over', () => {
     const pinned: Session = { ...archiving({ before: { status: 'waiting', waitingReason: 'finished', updatedAt: done.updatedAt, pinned: true } }), status: 'archived', waitingReason: undefined, updatedAt: 9_000 };
-    renderApp(new FakeMain({ projects: [project], sessions: [pinned, other] }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions: [pinned, other] }));
 
     expect(inboxCards().map((c) => c.getAttribute('aria-label'))).toEqual([done.title, other.title]);
   });
 
   it('stays in the section it was in, Working say, until archiving is over, out of the Inbox', () => {
     const busy: Session = { ...archiving({ steps: ['stop-agent'], done: 0, before: { status: 'working', updatedAt: done.updatedAt } }), status: 'archived', waitingReason: undefined, updatedAt: 9_000 };
-    renderApp(new FakeMain({ projects: [project], sessions: [busy, other] }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions: [busy, other] }));
 
     expect(inboxCards().map((c) => c.getAttribute('aria-label'))).toEqual([other.title]);
     fireEvent.click(inbox().getByRole('button', { name: 'Working' }));
@@ -137,7 +128,7 @@ describe('archiving a Session with unsaved work', () => {
   it('closes the warning once the user chose, the card going on from the step after the check', async () => {
     let finish = () => {};
     const main = renderApp(
-      new FakeMain({ projects: [project], sessions: [done] }, { 'sessions.archive': ({ commitWork }) => (commitWork ? new Promise((resolve) => (finish = () => resolve({ archived: true }))) : unsaved) }),
+      new FakeMain({ projects: [billingApi], sessions: [done] }, { 'sessions.archive': ({ commitWork }) => (commitWork ? new Promise((resolve) => (finish = () => resolve({ archived: true }))) : unsaved) }),
     );
     fireEvent.click(within(card()).getByRole('button', { name: 'Archive' }));
 
@@ -151,7 +142,7 @@ describe('archiving a Session with unsaved work', () => {
   });
 
   it('archives once, however often e is pressed while the archive the warning started runs', async () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [done] }, { 'sessions.archive': ({ commitWork }) => (commitWork ? new Promise(() => {}) : unsaved) }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [done] }, { 'sessions.archive': ({ commitWork }) => (commitWork ? new Promise(() => {}) : unsaved) }));
     openFromSidebar(done.title);
     fireEvent.keyDown(document.body, { key: 'e' });
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Commit and archive' }));
@@ -165,7 +156,7 @@ describe('archiving a Session with unsaved work', () => {
 
   it("doesn't bring the warning back when keeping the work fails once archiving began, its card saying what failed", async () => {
     const main: FakeMain = renderApp(
-      new FakeMain({ projects: [project], sessions: [done] }, {
+      new FakeMain({ projects: [billingApi], sessions: [done] }, {
         'sessions.archive': ({ commitWork }) => {
           if (!commitWork) return unsaved;
           main.publish('sessions', [{ ...archiving({ steps: ['unsaved-work', 'stop-agent', 'commit-work', 'remove-worktree'], error: "Couldn't commit the work: index.lock exists" }), waitingReason: 'error' }]);
@@ -184,7 +175,7 @@ describe('archiving a Session with unsaved work', () => {
 
   it('brings the warning back, saying what went wrong, when keeping the work fails before archiving began', async () => {
     renderApp(
-      new FakeMain({ projects: [project], sessions: [done] }, { 'sessions.archive': ({ commitWork }) => (commitWork ? Promise.reject(new Error("Couldn't commit the work: no identity")) : unsaved) }),
+      new FakeMain({ projects: [billingApi], sessions: [done] }, { 'sessions.archive': ({ commitWork }) => (commitWork ? Promise.reject(new Error("Couldn't commit the work: no identity")) : unsaved) }),
     );
     fireEvent.click(within(card()).getByRole('button', { name: 'Archive' }));
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Commit and archive' }));
@@ -201,7 +192,7 @@ describe('an archive that failed', () => {
   });
 
   it('says what failed in red on its card, with a red edge and Retry, which archives it again', async () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [failed()] }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [failed()] }));
 
     const failure = card().querySelector<HTMLElement>('.archive-failure')!;
     expect(failure.querySelector('.archive-line.failed')!.textContent).toBe("Couldn't remove the worktree: cannot remove a locked working tree");
@@ -216,7 +207,7 @@ describe('an archive that failed', () => {
   });
 
   it("says it couldn't archive in the open Session's header too, the error in its tooltip, where Archive retries", async () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [failed()] }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [failed()] }));
     openFromSidebar(done.title);
 
     const said = header().getByRole('alert');
@@ -230,7 +221,7 @@ describe('an archive that failed', () => {
   it('shows the error once, not again under the card, when the retry fails too', async () => {
     const again = (): Session => ({ ...failed(), archiving: { ...failed().archiving!, startedAt: 6_000, error: "Couldn't remove the worktree: again" } });
     const main: FakeMain = renderApp(
-      new FakeMain({ projects: [project], sessions: [failed()] }, {
+      new FakeMain({ projects: [billingApi], sessions: [failed()] }, {
         'sessions.archive': () => {
           main.publish('sessions', [again()]);
           return Promise.reject(new Error('The worktree is still there. again'));
@@ -245,7 +236,7 @@ describe('an archive that failed', () => {
   });
 
   it('starts one archive however many Retries are clicked, on the card or in the header', async () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [failed()] }, { 'sessions.archive': () => new Promise(() => {}) }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [failed()] }, { 'sessions.archive': () => new Promise(() => {}) }));
     openFromSidebar(done.title);
 
     fireEvent.click(within(card()).getByRole('button', { name: 'Retry' }));
@@ -258,7 +249,7 @@ describe('an archive that failed', () => {
   });
 
   it("still says why its other actions fail, apart from the archive's failure", async () => {
-    renderApp(new FakeMain({ projects: [project], sessions: [failed()] }, { 'sessions.setUnread': () => Promise.reject(new Error('The database is locked.')) }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions: [failed()] }, { 'sessions.setUnread': () => Promise.reject(new Error('The database is locked.')) }));
 
     fireEvent.click(within(card()).getByRole('button', { name: 'Mark unread' }));
 
@@ -268,7 +259,7 @@ describe('an archive that failed', () => {
 
   it('stays where it was, with its error and Retry, when it failed once marked archived', () => {
     const marked: Session = { ...failed(), status: 'archived', waitingReason: undefined, updatedAt: 9_000 };
-    renderApp(new FakeMain({ projects: [project], sessions: [marked, other] }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions: [marked, other] }));
 
     expect(inboxCards().map((c) => c.getAttribute('aria-label'))).toEqual([other.title, done.title]);
     expect(card().querySelector('.archive-line.failed')!.textContent).toBe("Couldn't remove the worktree: cannot remove a locked working tree");
@@ -277,7 +268,7 @@ describe('an archive that failed', () => {
   });
 
   it('says under the failure why archiving again could not begin', async () => {
-    renderApp(new FakeMain({ projects: [project], sessions: [failed()] }, { 'sessions.archive': () => Promise.reject(new Error('This Session is being deleted.')) }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions: [failed()] }, { 'sessions.archive': () => Promise.reject(new Error('This Session is being deleted.')) }));
 
     fireEvent.click(within(card()).getByRole('button', { name: 'Retry' }));
 

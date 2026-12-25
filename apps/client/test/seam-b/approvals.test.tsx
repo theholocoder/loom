@@ -1,24 +1,16 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type Project, type Session, type TranscriptItem } from '../../src/shared/api';
+import { type Session, type TranscriptItem } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { settingsPage } from './settings-page';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { typeIn } from './prompt';
 import { renderApp } from './render-app';
+import { billingApi } from './fixtures';
 
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 const waiting: Session = {
   id: 7,
   projectId: 1,
@@ -43,7 +35,7 @@ const forcePush: TranscriptItem = {
 };
 
 function openSession(items: TranscriptItem[], handlers: ConstructorParameters<typeof FakeMain>[1] = {}) {
-  const main = new FakeMain({ projects: [project], sessions: [waiting] }, handlers);
+  const main = new FakeMain({ projects: [billingApi], sessions: [waiting] }, handlers);
   main.publish('transcript', [{ kind: 'user', id: 0, text: 'Ship it' }, ...items], { sessionId: 7 });
   renderApp(main);
   openFromSidebar(waiting.title);

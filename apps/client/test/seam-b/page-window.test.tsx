@@ -5,21 +5,14 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { promptText, typeIn } from './prompt';
+import { billingApi } from './fixtures';
 
 afterEach(() => {
   cleanup();
   window.innerWidth = 1440;
 });
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', kind: 'github', checking: false },
-};
+const project: Project = { ...billingApi, forge: { state: 'available', kind: 'github', checking: false } };
 const session = (id: number, title: string): Session => ({
   id,
   projectId: 1,

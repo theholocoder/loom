@@ -6,6 +6,7 @@ import type { Project, Session, TranscriptItem } from '../../src/shared/api';
 import { Dates, ownLocale } from '../../src/shared/dates';
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
+import { billingApi } from './fixtures';
 
 const NOW = new Date(2026, 11, 4, 14, 10).getTime();
 const RESET = new Date(2026, 11, 4, 16, 25).getTime();
@@ -18,15 +19,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'Claude Code',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
+const project: Project = { ...billingApi, defaultAgent: 'Claude Code' };
 
 const refused: Session = {
   id: 7,

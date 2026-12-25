@@ -1,10 +1,11 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { Project, Session, TranscriptItem } from '../../src/shared/api';
+import type { Session, TranscriptItem } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
+import { billingApi } from './fixtures';
 
 let userActive = true;
 beforeEach(() => {
@@ -13,15 +14,6 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 const session: Session = {
   id: 7,
   projectId: 1,
@@ -43,7 +35,7 @@ const turn: TranscriptItem[] = [
 ];
 
 function open(items = turn) {
-  const main = new FakeMain({ projects: [project], sessions: [session] }, { 'sessions.pageSource': () => '<h1>Q3</h1>' });
+  const main = new FakeMain({ projects: [billingApi], sessions: [session] }, { 'sessions.pageSource': () => '<h1>Q3</h1>' });
   render(
     <ApiProvider api={main}>
       <App />

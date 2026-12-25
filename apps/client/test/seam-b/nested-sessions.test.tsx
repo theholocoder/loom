@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type ApprovalItem, type Ask, type Project, type QuestionItem, type Session, type TranscriptItem } from '../../src/shared/api';
+import { type ApprovalItem, type Ask, type QuestionItem, type Session, type TranscriptItem } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { DELEGATION_INSTRUCTIONS_MAX } from '../../src/shared/nested-sessions';
 import { startNewSession } from './new-session';
@@ -9,18 +9,9 @@ import { settingsPage } from './settings-page';
 import { openFromSidebar } from './sidebar';
 import { typeIn } from './prompt';
 import { renderApp } from './render-app';
+import { billingApi } from './fixtures';
 
 afterEach(cleanup);
-
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 
 const root: Session = {
   id: 7,
@@ -92,13 +83,13 @@ describe("a Project's Delegation instructions", () => {
   }
 
   it('are offered only while Nested sessions are on', () => {
-    const page = openProject(new FakeMain({ projects: [project] }));
+    const page = openProject(new FakeMain({ projects: [billingApi] }));
 
     expect(within(page).queryByRole('textbox', { name: 'Delegation instructions' })).toBeNull();
   });
 
   it("fall back to the default in Settings, shown until the Project has its own, and go back to it when emptied", async () => {
-    const main = new FakeMain({ projects: [project], settings: { ...DEFAULT_SETTINGS, nestedSessions: true, delegationInstructions: 'Write the spec first.' } });
+    const main = new FakeMain({ projects: [billingApi], settings: { ...DEFAULT_SETTINGS, nestedSessions: true, delegationInstructions: 'Write the spec first.' } });
     const field = within(openProject(main)).getByRole('textbox', { name: 'Delegation instructions' }) as HTMLTextAreaElement;
     expect(field.value).toBe('');
     expect(field.placeholder).toBe('Write the spec first.');
@@ -118,7 +109,7 @@ describe('one kind of Session', () => {
   const on = { ...DEFAULT_SETTINGS, nestedSessions: true };
 
   it('starts a plain Session from the New Session dialog, with no Lead switch', async () => {
-    const main = renderApp(new FakeMain({ projects: [project], settings: on }, { 'sessions.start': () => root }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], settings: on }, { 'sessions.start': () => root }));
     const pane = startNewSession();
     expect(within(pane).queryByRole('switch', { name: 'Lead' })).toBeNull();
 
@@ -130,7 +121,7 @@ describe('one kind of Session', () => {
   });
 
   it('shows no Lead badge in the header, and offers no Make Lead action', () => {
-    renderApp(new FakeMain({ projects: [project], sessions: [root, plain], settings: on }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions: [root, plain], settings: on }));
 
     expect(within(openSession(root)).queryByText('Lead')).toBeNull();
     fireEvent.contextMenu(openSession(plain));
@@ -143,7 +134,7 @@ describe('a Nested session a Session started', () => {
   const toast = () => within(screen.getByRole('group', { name: 'What was done' }));
 
   it('is told in a toast, Open showing it', () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [root, task(8, 'Spec the checkout steps')], settings: DEFAULT_SETTINGS }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [root, task(8, 'Spec the checkout steps')], settings: DEFAULT_SETTINGS }));
     expect(screen.queryByRole('group', { name: 'What was done' })).toBeNull();
 
     act(() => main.publish('sessions', [root, task(8, 'Spec the checkout steps'), task(9, 'Checkout spec')]));
@@ -154,7 +145,7 @@ describe('a Nested session a Session started', () => {
   });
 
   it('counts them when a Session started several at once', () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [root], settings: DEFAULT_SETTINGS }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [root], settings: DEFAULT_SETTINGS }));
 
     act(() => main.publish('sessions', [root, task(8, 'Cart'), task(9, 'Payment')]));
 
@@ -168,7 +159,7 @@ describe('a Nested session its parent messaged, stopped or archived', () => {
   const toast = () => within(screen.getByRole('group', { name: 'What was done' }));
 
   it('is told in a toast, Open showing it', () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [root, cart], settings: DEFAULT_SETTINGS }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [root, cart], settings: DEFAULT_SETTINGS }));
 
     act(() => main.publish('nestedSessionAction', { kind: 'stopped', parentId: root.id, sessionId: cart.id }));
 
@@ -178,7 +169,7 @@ describe('a Nested session its parent messaged, stopped or archived', () => {
   });
 
   it('says when it sent one a message', () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [root, cart], settings: DEFAULT_SETTINGS }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [root, cart], settings: DEFAULT_SETTINGS }));
 
     act(() => main.publish('nestedSessionAction', { kind: 'messaged', parentId: root.id, sessionId: cart.id }));
 
@@ -186,7 +177,7 @@ describe('a Nested session its parent messaged, stopped or archived', () => {
   });
 
   it('says when it archived one', () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [root, { ...cart, status: 'archived' }], settings: DEFAULT_SETTINGS }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [root, { ...cart, status: 'archived' }], settings: DEFAULT_SETTINGS }));
 
     act(() => main.publish('nestedSessionAction', { kind: 'archived', parentId: root.id, sessionId: cart.id }));
 
@@ -198,7 +189,7 @@ describe('Nested session notifications in the Parent session’s conversation', 
   const cart: Session = { ...root, id: 8, title: 'Cart', parentId: root.id };
 
   it('show only as a label on the turn they started, a line per Session naming what happened, its name opening it', () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [root, cart], settings: DEFAULT_SETTINGS }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [root, cart], settings: DEFAULT_SETTINGS }));
     openSession(root);
     const notifications = [
       { sessionId: 8, title: 'Cart', kind: 'finished' as const },
@@ -216,7 +207,7 @@ describe('Nested session notifications in the Parent session’s conversation', 
   });
 
   it('say when a Session had its Merge request merged or closed, or was archived', () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [root, cart], settings: DEFAULT_SETTINGS }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [root, cart], settings: DEFAULT_SETTINGS }));
     openSession(root);
     const notifications = [
       { sessionId: 8, title: 'Cart', kind: 'merged' as const, number: 12, archive: 'done' as const },
@@ -230,7 +221,7 @@ describe('Nested session notifications in the Parent session’s conversation', 
   });
 
   it('sit above the message the user sent with them', () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [root, cart], settings: DEFAULT_SETTINGS }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [root, cart], settings: DEFAULT_SETTINGS }));
     openSession(root);
     act(() => main.publish('transcript', [{ kind: 'user', id: 0, text: 'Then the payment step.', notifications: [{ sessionId: 8, title: 'Cart', kind: 'failed', detail: 'Model overloaded' }] }], { sessionId: root.id }));
 
@@ -240,7 +231,7 @@ describe('Nested session notifications in the Parent session’s conversation', 
   });
 
   it('say when they paused, and how to resume them', () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [root], settings: DEFAULT_SETTINGS }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [root], settings: DEFAULT_SETTINGS }));
     openSession(root);
     act(() => main.publish('transcript', [{ kind: 'user', id: 0, text: 'Redesign the checkout' }, { kind: 'notifications-paused', id: 1, turns: 10 }], { sessionId: root.id }));
 
@@ -252,7 +243,7 @@ describe("a Nested session's conversation", () => {
   const cart: Session = { ...root, id: 8, title: 'Cart', parentId: root.id };
 
   it("labels the messages its Parent session sent with the Parent session's name, which opens it, and leaves the user's unlabelled", () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [root, cart], settings: DEFAULT_SETTINGS }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [root, cart], settings: DEFAULT_SETTINGS }));
     openSession(cart);
     act(() =>
       main.publish(
@@ -283,7 +274,7 @@ describe("a Parent session's conversation between the user's messages", () => {
   const filter = (name: RegExp) => screen.getByRole('button', { name });
 
   function showParent(items: TranscriptItem[]) {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [root, cart, payment], settings: DEFAULT_SETTINGS }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [root, cart, payment], settings: DEFAULT_SETTINGS }));
     openSession(root);
     act(() => main.publish('transcript', items, { sessionId: root.id }));
     return main;
@@ -420,7 +411,7 @@ describe("a Parent session's conversation between the user's messages", () => {
 
   it("leaves a Session with no Nested sessions as it was: no filter, no quiet log", () => {
     const docs: Session = { ...root, id: 11, title: 'Docs' };
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [docs], settings: DEFAULT_SETTINGS }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [docs], settings: DEFAULT_SETTINGS }));
     openSession(docs);
     act(() => main.publish('transcript', [{ kind: 'user', id: 0, text: 'Write the cart' }, { kind: 'agent', id: 1, text: 'Cart written.', streaming: false }], { sessionId: docs.id }));
     expect(screen.queryByRole('button', { name: /^Needs you/ })).toBeNull();
@@ -437,7 +428,7 @@ describe("Nested sessions' questions and Approval requests in the conversation o
   const conversation = () => within(screen.getByRole('log', { name: 'Conversation' }));
 
   function showAsks(asks: Array<{ session: Session; ask: Ask }>) {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [root, payment, address], settings: DEFAULT_SETTINGS }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [root, payment, address], settings: DEFAULT_SETTINGS }));
     openSession(root);
     act(() =>
       main.publish(
@@ -564,7 +555,7 @@ describe('Session trees in the sidebar', () => {
       task(10, 'Payment'),
       task(12, 'Cart totals', { parentId: 9, status: 'waiting', waitingReason: 'question', updatedAt: 12 }),
     ];
-    renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions, settings: DEFAULT_SETTINGS }));
 
     expect(rows(inbox().getByRole('list', { name: 'Inbox' }))).toEqual([root.title]);
     expect(titles(tree()!)).toEqual(['Cart totals', 'Cart', root.title]);
@@ -582,18 +573,18 @@ describe('Session trees in the sidebar', () => {
   });
 
   it('shows the Project’s avatar on each Session of a tree, not on its header', () => {
-    renderApp(new FakeMain({ projects: [project], sessions: [root, task(9, 'Cart', { status: 'waiting', waitingReason: 'finished' })], settings: DEFAULT_SETTINGS }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions: [root, task(9, 'Cart', { status: 'waiting', waitingReason: 'finished' })], settings: DEFAULT_SETTINGS }));
 
     const items = within(tree()!).getAllByRole('listitem');
 
     expect(items).toHaveLength(2);
-    for (const item of items) expect(within(item).getByTitle(project.name).querySelector('.proj-avatar')).not.toBeNull();
+    for (const item of items) expect(within(item).getByTitle(billingApi.name).querySelector('.proj-avatar')).not.toBeNull();
     expect(header().querySelector('.proj-avatar')).toBeNull();
   });
 
   it('shows a lone Session of a tree in a section as a plain row, its first Session too, and never groups the Archived section', () => {
     const sessions = [root, task(10, 'Payment'), task(8, 'Spec', { status: 'archived', updatedAt: 8 }), task(9, 'Cart', { status: 'archived', updatedAt: 9 })];
-    renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions, settings: DEFAULT_SETTINGS }));
     for (const section of ['Working', 'Archived']) fireEvent.click(inbox().getByRole('button', { name: section }));
 
     expect(rows(inbox().getByRole('list', { name: 'Inbox' }))).toEqual([root.title]);
@@ -612,7 +603,7 @@ describe('Session trees in the sidebar', () => {
       task(11, 'Address', { status: 'waiting', waitingReason: 'question', snoozedUntil: later }),
       task(12, 'Totals', { status: 'waiting', waitingReason: 'finished', updatedAt: 12 }),
     ];
-    const main = renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions, settings: DEFAULT_SETTINGS }));
     for (const section of ['Pending approval', 'Snoozed', 'Working']) fireEvent.click(inbox().getByRole('button', { name: section }));
 
     expect(titles(tree()!)).toEqual(['Cart', 'Totals']);
@@ -629,7 +620,7 @@ describe('Session trees in the sidebar', () => {
   it('steps with j and counts with Ctrl+1…9 through the Inbox in the order it shows, a tree led by its blocked Session, before a Session newer than some of its members', () => {
     const other: Session = { ...root, id: 20, title: 'Fix login', branch: 'loom/fix-login', createdAt: 20, updatedAt: 20 };
     const sessions = [{ ...root, updatedAt: 30 }, task(9, 'Cart', { status: 'waiting', waitingReason: 'approval', updatedAt: 10 }), other];
-    renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions, settings: DEFAULT_SETTINGS }));
     const current = () => inbox().queryAllByRole('button', { current: true }).map((b) => b.getAttribute('aria-label'));
 
     const stepped = [1, 2, 3].map(() => {
@@ -645,7 +636,7 @@ describe('Session trees in the sidebar', () => {
   it('collapses a tree holding the open Session when its header is clicked, and opens it again when a key steps into it', () => {
     const other: Session = { ...root, id: 20, title: 'Fix login', branch: 'loom/fix-login', createdAt: 20, updatedAt: 5 };
     const sessions = [{ ...root, updatedAt: 30 }, task(9, 'Cart', { status: 'waiting', waitingReason: 'approval', updatedAt: 10 }), other];
-    renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions, settings: DEFAULT_SETTINGS }));
     fireEvent.click(within(tree()!).getByRole('button', { name: 'Cart' }));
 
     fireEvent.click(header());
@@ -669,7 +660,7 @@ describe("a Session's Nested sessions chip and Panel", () => {
   ];
 
   it('shows its own Nested sessions, a dot for each unarchived one then how many in all, and opens the Nested sessions Panel listing them with status, what each waits on, branch and Merge request', () => {
-    renderApp(new FakeMain({ projects: [project], sessions: [...sessions, task(12, 'Cart totals', { parentId: 9 })], settings: DEFAULT_SETTINGS }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions: [...sessions, task(12, 'Cart totals', { parentId: 9 })], settings: DEFAULT_SETTINGS }));
     openSession(root);
     const chip = glance().getByRole('button', { name: 'Show its Nested sessions: 4 Nested sessions' });
     expect(chip.textContent).toBe('4 Nested sessions');
@@ -695,7 +686,7 @@ describe("a Session's Nested sessions chip and Panel", () => {
   });
 
   it('shows only how many once they are all archived', () => {
-    renderApp(new FakeMain({ projects: [project], sessions: [root, task(8, 'Spec', { status: 'archived' })], settings: DEFAULT_SETTINGS }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions: [root, task(8, 'Spec', { status: 'archived' })], settings: DEFAULT_SETTINGS }));
     openSession(root);
 
     const chip = glance().getByRole('button', { name: 'Show its Nested sessions: 1 Nested session' });
@@ -704,7 +695,7 @@ describe("a Session's Nested sessions chip and Panel", () => {
 
   it('is left off a Session with no Nested sessions, even while the experiment is on', () => {
     const plain: Session = { ...root, id: 20, title: 'Fix the login bug' };
-    renderApp(new FakeMain({ projects: [project], sessions: [...sessions, plain], settings: { ...DEFAULT_SETTINGS, nestedSessions: true } }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions: [...sessions, plain], settings: { ...DEFAULT_SETTINGS, nestedSessions: true } }));
     openSession(plain);
 
     expect(glance().queryByRole('button', { name: /Nested sessions/ })).toBeNull();
@@ -713,7 +704,7 @@ describe("a Session's Nested sessions chip and Panel", () => {
   it("counts only the Session's own tokens in the usage chip's detail, never its Nested sessions'", () => {
     const used = (tokens: number) => ({ usage: { tokens, reportedCost: 0, workingMs: 0 } });
     const withUsage = [{ ...root, ...used(200_000) }, task(8, 'Spec', { status: 'archived', ...used(300_000) }), task(9, 'Cart', used(700_000)), task(10, 'Payment')];
-    renderApp(new FakeMain({ projects: [project], sessions: withUsage, settings: DEFAULT_SETTINGS }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions: withUsage, settings: DEFAULT_SETTINGS }));
     openSession(root);
 
     fireEvent.click(glance().getByRole('button', { name: /^Context/ }));
@@ -736,7 +727,7 @@ describe('archiving or deleting a Session with Nested sessions', () => {
   const listed = (dialog: HTMLElement) => within(within(dialog).getByRole('list', { name: 'Its Nested sessions' })).getAllByRole('listitem').map((i) => i.textContent);
 
   it('asks first, listing its unarchived Nested sessions and theirs, and archives them all once confirmed, or none on Cancel', async () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions, settings: DEFAULT_SETTINGS }));
 
     fromMenu('Archive');
 
@@ -756,7 +747,7 @@ describe('archiving or deleting a Session with Nested sessions', () => {
   });
 
   it('archives a Session whose Nested sessions are all archived without asking', async () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [root, task(8, 'Spec', { status: 'archived' })], settings: DEFAULT_SETTINGS }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [root, task(8, 'Spec', { status: 'archived' })], settings: DEFAULT_SETTINGS }));
 
     fromMenu('Archive');
 
@@ -767,7 +758,7 @@ describe('archiving or deleting a Session with Nested sessions', () => {
   it("says which worktrees have unsaved work, up front or once held back, and archives them all as the user chooses", async () => {
     const main = renderApp(
       new FakeMain(
-        { projects: [project], sessions, settings: DEFAULT_SETTINGS },
+        { projects: [billingApi], sessions, settings: DEFAULT_SETTINGS },
         {
           'sessions.unsavedWork': ({ id }) => (id === 9 ? uncommitted : null),
           'sessions.archive': ({ commitWork }) =>
@@ -793,7 +784,7 @@ describe('archiving or deleting a Session with Nested sessions', () => {
 
   it('shows what was held back when archiving found unsaved work it did not know of', async () => {
     const heldBack = [{ sessionId: 9, title: 'Cart', unsavedWork: uncommitted }, { sessionId: root.id, title: root.title, unsavedWork: { uncommitted: false, unpushedCommits: 2, detached: false } }];
-    renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }, { 'sessions.archive': () => ({ archived: false, unsavedWork: { uncommitted: true, unpushedCommits: 2, detached: false }, heldBack }) }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions, settings: DEFAULT_SETTINGS }, { 'sessions.archive': () => ({ archived: false, unsavedWork: { uncommitted: true, unpushedCommits: 2, detached: false }, heldBack }) }));
 
     fromMenu('Archive');
     const dialog = await screen.findByRole('alertdialog', { name: 'Archive “Checkout redesign” and its 2 Nested sessions?' });
@@ -805,7 +796,7 @@ describe('archiving or deleting a Session with Nested sessions', () => {
   });
 
   it('asks before deleting it, listing its unarchived Nested sessions and theirs and saying its archived ones go too', async () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions, settings: DEFAULT_SETTINGS }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions, settings: DEFAULT_SETTINGS }));
 
     fromMenu('Delete…');
 

@@ -6,18 +6,11 @@ import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { typeIn } from './prompt';
 import { renderApp } from './render-app';
+import { billingApi } from './fixtures';
 
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'no-remote', checking: false },
-};
+const project: Project = { ...billingApi, forge: { state: 'no-remote', checking: false } };
 
 const probed: ModelChoice[] = [
   { id: 'opencode/pulse-free', name: 'Pulse Free', efforts: [] },

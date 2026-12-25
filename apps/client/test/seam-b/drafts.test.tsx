@@ -6,18 +6,9 @@ import type { Project, Session } from '../../src/shared/api';
 import { fromTheNewMenu, pickedProject, pickProject, startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 import { caretIn, promptText, typeIn } from './prompt';
+import { loom } from './fixtures';
 
 afterEach(cleanup);
-
-const loom: Project = {
-  id: 1,
-  name: 'loom',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/loom' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'theholocoder/loom' },
-};
 
 function session(id: number, title: string): Session {
   return {

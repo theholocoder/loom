@@ -6,18 +6,11 @@ import type { AgentCommand, Project, Session, Subagent, TranscriptItem } from '.
 import { FakeMain } from './fake-main';
 import { recordScrollsIntoView } from './scrolling';
 import { openFromSidebar } from './sidebar';
+import { billingApi } from './fixtures';
 
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'Claude Code',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
+const project: Project = { ...billingApi, defaultAgent: 'Claude Code' };
 const session: Session = {
   id: 7,
   projectId: 1,

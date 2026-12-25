@@ -3,12 +3,13 @@ import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { type Project, type Session, type TranscriptItem } from '../../src/shared/api';
+import { type Session, type TranscriptItem } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { recordScrollsIntoView } from './scrolling';
 import { typeIn } from './prompt';
+import { billingApi } from './fixtures';
 
 const markdownRenders = vi.hoisted(() => ({ count: 0 }));
 const conversationRenders = vi.hoisted(() => ({ count: 0 }));
@@ -37,15 +38,6 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 const session: Session = {
   id: 7,
   projectId: 1,
@@ -69,7 +61,7 @@ function conversationOf(turns: number): TranscriptItem[] {
 type Handlers = NonNullable<ConstructorParameters<typeof FakeMain>[1]>;
 
 function renderLoom(transcript: TranscriptItem[], { handlers }: { handlers?: Handlers } = {}) {
-  const main = new FakeMain({ projects: [project], sessions: [session], settings: DEFAULT_SETTINGS }, handlers);
+  const main = new FakeMain({ projects: [billingApi], sessions: [session], settings: DEFAULT_SETTINGS }, handlers);
   main.publish('transcript', transcript, { sessionId: session.id });
   render(
     <ApiProvider api={main}>

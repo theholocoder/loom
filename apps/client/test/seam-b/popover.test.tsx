@@ -2,19 +2,11 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { Issue, Project } from '../../src/shared/api';
+import type { Issue } from '../../src/shared/api';
 import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
+import { billingApi } from './fixtures';
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 const issues: Issue[] = [1, 2, 3].map((n) => ({ number: n, title: `Issue ${n}`, body: '', url: `https://github.com/acme/billing-api/issues/${n}` }));
 
 const VIEWPORT = { width: 800, height: 300 };
@@ -36,7 +28,7 @@ afterEach(() => {
 
 function renderNewSession() {
   render(
-    <ApiProvider api={new FakeMain({ projects: [project] }, { 'projects.issues': () => issues })}>
+    <ApiProvider api={new FakeMain({ projects: [billingApi] }, { 'projects.issues': () => issues })}>
       <App />
     </ApiProvider>,
   );

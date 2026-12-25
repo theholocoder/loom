@@ -7,18 +7,11 @@ import { FakeMain } from './fake-main';
 import { recordScrollsIntoView } from './scrolling';
 import { openFromSidebar } from './sidebar';
 import { renderApp } from './render-app';
+import { loom } from './fixtures';
 
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'loom',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/loom' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/loom' },
-};
+const project: Project = { ...loom, forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/loom' } };
 const url = 'https://github.com/acme/loom/pull/12';
 
 function session(fields: Partial<Session> = {}): Session {

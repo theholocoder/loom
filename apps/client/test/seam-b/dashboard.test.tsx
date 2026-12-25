@@ -4,20 +4,13 @@ import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session, UsageCost, UsageDashboard } from '../../src/shared/api';
 import { emptyDashboard, FakeMain } from './fake-main';
+import { loom } from './fixtures';
 
 afterEach(cleanup);
 
 const reported = (usd: number): UsageCost => ({ reported: usd, estimated: 0, apiEquivalent: 0, unknownTokens: 0 });
 
-const project: Project = {
-  id: 1,
-  name: 'loom',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/loom' },
-  forge: { state: 'available', checking: false, kind: 'github', host: 'github.com', repository: 'theholocoder/loom' },
-};
+const project: Project = { ...loom, forge: { state: 'available', checking: false, kind: 'github', host: 'github.com', repository: 'theholocoder/loom' } };
 
 const session: Session = {
   id: 7,

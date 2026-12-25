@@ -4,18 +4,11 @@ import type { AgentStatus, EnvironmentStatus, Project } from '../../src/shared/a
 import { pickedProject } from './new-session';
 import { FakeMain } from './fake-main';
 import { renderApp } from './render-app';
+import { loom as sharedLoom } from './fixtures';
 
 afterEach(cleanup);
 
-const loom: Project = {
-  id: 1,
-  name: 'loom',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/code/loom' },
-  forge: { state: 'no-remote', checking: false },
-};
+const loom: Project = { ...sharedLoom, checkout: { environmentId: 'native', path: '/home/dev/code/loom' }, forge: { state: 'no-remote', checking: false } };
 
 const native = (...agents: AgentStatus[]): EnvironmentStatus => ({
   id: 'native',

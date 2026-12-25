@@ -1,11 +1,12 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AgentCommand, Attachment, Project, SendResult, Session, SubagentType } from '../../src/shared/api';
+import type { AgentCommand, Attachment, SendResult, Session, SubagentType } from '../../src/shared/api';
 import { startNewSession } from './new-session';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { promptText, selectIn, typeAtCaret, typeIn } from './prompt';
 import { renderApp } from './render-app';
+import { billingApi } from './fixtures';
 
 vi.mock('@pierre/diffs/react', () => ({
   File: ({ file, options }: { file: { name: string; contents: string }; options: { theme: string } }) => (
@@ -16,16 +17,6 @@ vi.mock('@pierre/diffs/react', () => ({
 }));
 
 afterEach(cleanup);
-
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 
 const finished: Session = {
   id: 7,
@@ -54,7 +45,7 @@ function type(prompt: HTMLElement, text: string) {
 
 describe('attachments in the composer', () => {
   it('attaches chosen files, shows them as chips, and sends their content with the prompt', async () => {
-    const main = new FakeMain({ projects: [project], sessions: [finished] });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] });
     const { composer, prompt } = openSession(main);
 
     const input = composer.getByLabelText('Attach files or images') as HTMLInputElement;
@@ -77,7 +68,7 @@ describe('attachments in the composer', () => {
   });
 
   it('sends the path of a file that has one, rather than its content', async () => {
-    const main = new FakeMain({ projects: [project], sessions: [finished] });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] });
     const { composer, prompt } = openSession(main);
     const dump = new File(['insert;\n'], 'dump.sql', { type: 'application/sql' });
     main.paths.set(dump, '/home/dev/Downloads/dump.sql');
@@ -92,7 +83,7 @@ describe('attachments in the composer', () => {
   });
 
   it('turns down a file too big to attach as soon as it is attached, and keeps the rest', () => {
-    const main = new FakeMain({ projects: [project], sessions: [finished] });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] });
     const { composer, prompt } = openSession(main);
     const sized = (name: string, size: number) => {
       const file = new File(['x'], name);
@@ -113,7 +104,7 @@ describe('attachments in the composer', () => {
   });
 
   it('refers to each pasted image where it was pasted, under a name of its own, and sends it under that name', async () => {
-    const main = new FakeMain({ projects: [project], sessions: [finished] });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] });
     const { composer, prompt } = openSession(main);
     const screenshot = () => new File([new Uint8Array([1])], 'image.png', { type: 'image/png' });
 
@@ -134,7 +125,7 @@ describe('attachments in the composer', () => {
   });
 
   it('refers to several files pasted at once, separated by spaces', () => {
-    const main = new FakeMain({ projects: [project], sessions: [finished] });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] });
     const { prompt } = openSession(main);
 
     type(prompt, 'See ');
@@ -147,7 +138,7 @@ describe('attachments in the composer', () => {
 
   it('names a file pasted while a send is going against the ones sent, so that they still differ if it fails', async () => {
     let fail!: (error: Error) => void;
-    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'sessions.send': () => new Promise<SendResult>((_, reject) => (fail = reject)) });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] }, { 'sessions.send': () => new Promise<SendResult>((_, reject) => (fail = reject)) });
     const { composer, prompt } = openSession(main);
     const screenshot = () => new File([new Uint8Array([1])], 'image.png', { type: 'image/png' });
 
@@ -163,7 +154,7 @@ describe('attachments in the composer', () => {
   });
 
   it("removes a pasted image's reference from the prompt with its chip", () => {
-    const main = new FakeMain({ projects: [project], sessions: [finished] });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] });
     const { composer, prompt } = openSession(main);
 
     type(prompt, 'Look: ');
@@ -178,7 +169,7 @@ describe('attachments in the composer', () => {
   it("shows what a sent message had attached, and a queued message's attachments", () => {
     const attachment = { name: 'crash.log', mimeType: 'text/plain', size: 2048, hash: 'ab'.repeat(32) };
     const working: Session = { ...finished, status: 'working', waitingReason: undefined, queue: [{ id: 3, text: 'And this', attachments: [attachment] }] };
-    const main = new FakeMain({ projects: [project], sessions: [working] });
+    const main = new FakeMain({ projects: [billingApi], sessions: [working] });
     main.publish('transcript', [{ kind: 'user', id: 0, text: 'Why?', attachments: [attachment] }], { sessionId: working.id });
     renderApp(main);
     fireEvent.click(screen.getByRole('button', { name: 'Working' }));
@@ -194,7 +185,7 @@ describe('attachment previews', () => {
   const sent = { name: 'screenshot.png', mimeType: 'image/png', size: 3, hash: 'ab'.repeat(32) };
 
   function openSent(attachments: Attachment[], read: (params: { id: number; name: string; hash: string }) => Uint8Array) {
-    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'sessions.attachment': read });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] }, { 'sessions.attachment': read });
     main.publish('transcript', [{ kind: 'user', id: 0, text: 'Why?', attachments }], { sessionId: finished.id });
     openSession(main);
     const chips = within(within(screen.getByRole('log', { name: 'Conversation' })).getByRole('list', { name: 'Attachments' }));
@@ -360,7 +351,7 @@ describe('attachment previews', () => {
   });
 
   it('opens a file about to be sent', async () => {
-    const { composer } = openSession(new FakeMain({ projects: [project], sessions: [finished] }));
+    const { composer } = openSession(new FakeMain({ projects: [billingApi], sessions: [finished] }));
     fireEvent.change(composer.getByLabelText('Attach files or images'), { target: { files: [new File(['panic'], 'crash.log', { type: 'text/plain' })] } });
 
     fireEvent.click(await composer.findByRole('button', { name: 'Open crash.log' }));
@@ -372,7 +363,7 @@ describe('attachment previews', () => {
   });
 
   it('shows an image about to be sent, until it is removed', async () => {
-    const { composer } = openSession(new FakeMain({ projects: [project], sessions: [finished] }));
+    const { composer } = openSession(new FakeMain({ projects: [billingApi], sessions: [finished] }));
 
     const shot = new File([new Uint8Array([1])], 'screenshot.png', { type: 'image/png' });
     fireEvent.change(composer.getByLabelText('Attach files or images'), { target: { files: [shot] } });
@@ -385,7 +376,7 @@ describe('attachment previews', () => {
 
 describe('attachments when starting a Session', () => {
   it('go with the first prompt', async () => {
-    const main = new FakeMain({ projects: [project] }, { 'sessions.start': () => finished });
+    const main = new FakeMain({ projects: [billingApi] }, { 'sessions.start': () => finished });
     renderApp(main);
     startNewSession();
     const composer = within(screen.getByRole('form', { name: 'Composer' }));
@@ -403,7 +394,7 @@ describe('attachments when starting a Session', () => {
 
 describe('@-mentions', () => {
   it("suggests, when starting a new worktree, the files of the branch it starts from", async () => {
-    const main = new FakeMain({ projects: [project] }, { 'projects.files': () => ['README.md'], 'projects.branches': () => ({ defaultBase: { name: 'trunk', remote: true }, bases: [{ name: 'trunk', remote: true }], existing: [], worktrees: [] }) });
+    const main = new FakeMain({ projects: [billingApi] }, { 'projects.files': () => ['README.md'], 'projects.branches': () => ({ defaultBase: { name: 'trunk', remote: true }, bases: [{ name: 'trunk', remote: true }], existing: [], worktrees: [] }) });
     renderApp(main);
     startNewSession();
     const composer = within(screen.getByRole('form', { name: 'Composer' }));
@@ -412,13 +403,13 @@ describe('@-mentions', () => {
     type(composer.getByRole('textbox', { name: 'Prompt' }), 'See @READ');
 
     await composer.findByRole('option', { name: 'README.md' });
-    expect(main.invoked.find((i) => i.command === 'projects.files')?.params).toEqual({ id: project.id, ref: 'origin/trunk' });
+    expect(main.invoked.find((i) => i.command === 'projects.files')?.params).toEqual({ id: billingApi.id, ref: 'origin/trunk' });
   });
 
   const files = ['README.md', 'src/billing/invoice.ts', 'src/billing/refund.ts', 'test/invoice.test.ts'];
 
   it("suggests the working copy's files as the user types after @, and puts the one picked in the prompt", async () => {
-    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'sessions.files': () => files });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] }, { 'sessions.files': () => files });
     const { composer, prompt } = openSession(main);
 
     type(prompt, 'Look at @invo');
@@ -435,7 +426,7 @@ describe('@-mentions', () => {
   });
 
   it('suggests the folders the files are in too, and puts the one picked in the prompt', async () => {
-    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'sessions.files': () => files });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] }, { 'sessions.files': () => files });
     const { composer, prompt } = openSession(main);
 
     type(prompt, 'Look in @bill');
@@ -450,7 +441,7 @@ describe('@-mentions', () => {
   });
 
   it('closes on Escape, leaving what was typed', async () => {
-    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'sessions.files': () => files });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] }, { 'sessions.files': () => files });
     const { composer, prompt } = openSession(main);
 
     type(prompt, '@READ');
@@ -469,7 +460,7 @@ describe('@ Subagents', () => {
   ];
   const options = (composer: ReturnType<typeof openSession>['composer']) => composer.queryAllByRole('option').map((o) => o.getAttribute('aria-label'));
   const withSubagents = () => {
-    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'sessions.files': () => ['src/explorer.ts', 'README.md'], 'sessions.subagentTypes': () => types });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] }, { 'sessions.files': () => ['src/explorer.ts', 'README.md'], 'sessions.subagentTypes': () => types });
     return { main, ...openSession(main) };
   };
 
@@ -510,7 +501,7 @@ describe('@ Subagents', () => {
   it('keeps the option the user moved to when the Subagents arrive after the files, saying it is listing until then', async () => {
     let arrive!: (list: SubagentType[]) => void;
     const arriving = new Promise<SubagentType[]>((resolve) => (arrive = resolve));
-    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'sessions.files': () => ['a.ts', 'b.ts'], 'sessions.subagentTypes': () => arriving });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] }, { 'sessions.files': () => ['a.ts', 'b.ts'], 'sessions.subagentTypes': () => arriving });
     const { composer, prompt } = openSession(main);
 
     type(prompt, '@expl');
@@ -527,7 +518,7 @@ describe('@ Subagents', () => {
 
   it('still lists the files when the Subagents cannot be listed', async () => {
     const main = new FakeMain(
-      { projects: [project], sessions: [finished] },
+      { projects: [billingApi], sessions: [finished] },
       {
         'sessions.files': () => ['README.md'],
         'sessions.subagentTypes': () => {
@@ -544,18 +535,18 @@ describe('@ Subagents', () => {
 
 describe("the composer's placeholder", () => {
   it('tips @ for a file, and / once there are skills or commands, with no help line under the prompt', async () => {
-    const { composer, prompt } = openSession(new FakeMain({ projects: [project], sessions: [finished] }));
+    const { composer, prompt } = openSession(new FakeMain({ projects: [billingApi], sessions: [finished] }));
     expect(prompt.getAttribute('aria-placeholder')).toBe('Reply to OpenCode… @ to mention a file or Subagent, ! to run a command');
     expect(composer.queryByText(/Shift Enter|newline/)).toBeNull();
     cleanup();
 
     const commands: AgentCommand[] = [{ kind: 'skill', name: 'tdd' }];
-    const withCommands = openSession(new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => commands }));
+    const withCommands = openSession(new FakeMain({ projects: [billingApi], sessions: [finished] }, { 'projects.commands': () => commands }));
     await waitFor(() => expect(withCommands.prompt.getAttribute('aria-placeholder')).toBe('Reply to OpenCode… @ to mention a file or Subagent, / for commands, ! to run a command'));
   });
 
   it('tips them when starting a Session too', async () => {
-    renderApp(new FakeMain({ projects: [project] }, { 'projects.commands': () => [{ kind: 'command', name: 'init' }] }));
+    renderApp(new FakeMain({ projects: [billingApi] }, { 'projects.commands': () => [{ kind: 'command', name: 'init' }] }));
     startNewSession();
     const prompt = within(screen.getByRole('main', { name: 'New Session' })).getByRole('textbox', { name: 'Prompt' });
     await waitFor(() => expect(prompt.getAttribute('aria-placeholder')).toBe('Tell OpenCode what to do… @ to mention a file or Subagent, / for commands'));
@@ -575,19 +566,19 @@ describe('/ skills and commands', () => {
   const options = (composer: ReturnType<typeof within>) => within(composer.getByRole('listbox', { name: 'Skills and commands' })).getAllByRole('option').map((o) => o.getAttribute('aria-label'));
 
   it("lists the Session agent's commands and the Project's skills after /, not the palette's actions", async () => {
-    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
     main.publish('agentCommands', announced, { sessionId: finished.id });
     const { composer, prompt } = openSession(main);
 
     type(prompt, '/');
 
     await waitFor(() => expect(options(composer)).toEqual(['/review', '/compact', '/tdd', '/grill-me']));
-    expect(main.invoked.find((i) => i.command === 'projects.commands')?.params).toEqual({ id: project.id, agent: 'OpenCode' });
+    expect(main.invoked.find((i) => i.command === 'projects.commands')?.params).toEqual({ id: billingApi.id, agent: 'OpenCode' });
     expect(composer.getByRole('option', { name: '/tdd' }).textContent).toContain('Test-driven development.');
   });
 
   it("shows a command the Session announces as the skill the Project's checkout lists under its name", async () => {
-    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
     main.publish('agentCommands', [{ kind: 'command', name: 'review' }, { kind: 'command', name: 'tdd' }], { sessionId: finished.id });
     const { composer, prompt } = openSession(main);
 
@@ -600,7 +591,7 @@ describe('/ skills and commands', () => {
 
   it('asks for them fresh each time / is typed, listing the skills added since', async () => {
     let listed = checkoutCommands;
-    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => listed });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] }, { 'projects.commands': () => listed });
     const { composer, prompt } = openSession(main);
     await waitFor(() => expect(prompt.getAttribute('aria-placeholder')).toContain('/ for commands'));
 
@@ -608,7 +599,7 @@ describe('/ skills and commands', () => {
     type(prompt, '/');
 
     await waitFor(() => expect(options(composer)).toEqual(['/init', '/tdd', '/grill-me', '/release']));
-    expect(main.invoked.filter((i) => i.command === 'projects.commands').map((i) => i.params)).toEqual([{ id: project.id, agent: 'OpenCode' }, { id: project.id, agent: 'OpenCode', fresh: true }]);
+    expect(main.invoked.filter((i) => i.command === 'projects.commands').map((i) => i.params)).toEqual([{ id: billingApi.id, agent: 'OpenCode' }, { id: billingApi.id, agent: 'OpenCode', fresh: true }]);
     type(prompt, '/re');
     type(prompt, '');
     type(prompt, '/');
@@ -617,7 +608,7 @@ describe('/ skills and commands', () => {
 
   it('keeps listing what it had when asking for them fresh fails', async () => {
     let fail = false;
-    const main = new FakeMain({ projects: [project], sessions: [finished] }, {
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] }, {
       'projects.commands': () => {
         if (fail) throw new Error('OpenCode is not connected');
         return checkoutCommands;
@@ -641,7 +632,7 @@ describe('/ skills and commands', () => {
       { kind: 'skill', name: 'OpenCode', source: 'built-in' },
       { kind: 'skill', name: 'mystery' },
     ];
-    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => listed });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] }, { 'projects.commands': () => listed });
     const { composer, prompt } = openSession(main);
 
     type(prompt, '/');
@@ -652,7 +643,7 @@ describe('/ skills and commands', () => {
   });
 
   it('lists the ones matching what follows /, by name first, then by description', async () => {
-    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
     const { composer, prompt } = openSession(main);
 
     type(prompt, '/in');
@@ -661,7 +652,7 @@ describe('/ skills and commands', () => {
   });
 
   it('puts the one picked in the prompt, for the user to add to and send as typed', async () => {
-    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
     const { composer, prompt } = openSession(main);
 
     type(prompt, '/td');
@@ -683,7 +674,7 @@ describe('/ skills and commands', () => {
       { kind: 'command', name: 'review' },
       { kind: 'skill', name: 'review' },
     ];
-    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => listed });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] }, { 'projects.commands': () => listed });
     const { composer, prompt } = openSession(main);
 
     type(prompt, '/review');
@@ -694,7 +685,7 @@ describe('/ skills and commands', () => {
   });
 
   it('sends a / name typed in full on Enter', async () => {
-    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
     const { composer, prompt } = openSession(main);
 
     type(prompt, '/init');
@@ -705,7 +696,7 @@ describe('/ skills and commands', () => {
   });
 
   it('sends a prompt that only starts with /', async () => {
-    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
     const { composer, prompt } = openSession(main);
 
     type(prompt, '/usr');
@@ -718,7 +709,7 @@ describe('/ skills and commands', () => {
   });
 
   it('lists the skills and commands after a / further in the prompt, and puts the one picked there', async () => {
-    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
     const { composer, prompt } = openSession(main);
 
     type(prompt, 'Fix the refund, then /');
@@ -735,7 +726,7 @@ describe('/ skills and commands', () => {
   });
 
   it("lists a Claude Code skill further in the prompt, which its agent announces as a command", async () => {
-    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => [] });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] }, { 'projects.commands': () => [] });
     main.publish('agentCommands', announced, { sessionId: finished.id });
     const { composer, prompt } = openSession(main);
 
@@ -748,7 +739,7 @@ describe('/ skills and commands', () => {
   });
 
   it('lists nothing after a / further in the prompt that nothing matches, such as a path', async () => {
-    const main = new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] }, { 'projects.commands': () => checkoutCommands });
     const { composer, prompt } = openSession(main);
     type(prompt, 'Look in /');
     await waitFor(() => expect(options(composer)).toEqual(['/init', '/tdd', '/grill-me']));
@@ -764,7 +755,7 @@ describe('/ skills and commands', () => {
   });
 
   it("lists the Project's commands and skills when starting a Session", async () => {
-    const main = new FakeMain({ projects: [project] }, { 'projects.commands': () => checkoutCommands });
+    const main = new FakeMain({ projects: [billingApi] }, { 'projects.commands': () => checkoutCommands });
     renderApp(main);
     startNewSession();
     const composer = within(screen.getByRole('form', { name: 'Composer' }));
@@ -777,7 +768,7 @@ describe('/ skills and commands', () => {
 
 describe('Markdown in the prompt', () => {
   it('shows it as it reads while it is typed, and sends it as typed', async () => {
-    const main = new FakeMain({ projects: [project], sessions: [finished] });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] });
     const { prompt } = openSession(main);
 
     type(prompt, 'Make it **bold**, *quick* and `safe`');
@@ -793,7 +784,7 @@ describe('Markdown in the prompt', () => {
   });
 
   it("can't bring back what was sent with undo, and leaves Ctrl+I to the app", async () => {
-    const main = new FakeMain({ projects: [project], sessions: [finished] });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] });
     const { prompt } = openSession(main);
     type(prompt, 'Ship it');
     fireEvent.keyDown(prompt, { key: 'Enter' });
@@ -807,7 +798,7 @@ describe('Markdown in the prompt', () => {
   });
 
   it('goes on with a list on Shift+Enter, and ends it on Shift+Enter in an empty item', () => {
-    const { prompt } = openSession(new FakeMain({ projects: [project], sessions: [finished] }));
+    const { prompt } = openSession(new FakeMain({ projects: [billingApi], sessions: [finished] }));
 
     type(prompt, 'Steps:\n1. Read');
     fireEvent.keyDown(prompt, { key: 'Enter', shiftKey: true });
@@ -828,7 +819,7 @@ describe('pills in the prompt', () => {
   ];
   const subagents: SubagentType[] = [{ name: 'Explore', mention: '@"Explore (agent)"' }];
   const open = () =>
-    openSession(new FakeMain({ projects: [project], sessions: [finished] }, { 'projects.commands': () => commands, 'sessions.files': () => ['src/billing/invoice.ts'], 'sessions.subagentTypes': () => subagents }));
+    openSession(new FakeMain({ projects: [billingApi], sessions: [finished] }, { 'projects.commands': () => commands, 'sessions.files': () => ['src/billing/invoice.ts'], 'sessions.subagentTypes': () => subagents }));
   const pills = (prompt: HTMLElement) => [...prompt.querySelectorAll<HTMLElement>('.prompt-pill')].map((pill) => [pill.dataset.kind, pill.textContent]);
 
   it('shows a skill or command, a Subagent, a file, a folder and an attachment as pills', async () => {
@@ -903,7 +894,7 @@ describe('pills in the prompt', () => {
 
 describe('focus on the conversation', () => {
   it('rings the conversation when Escape leaves the prompt for it, not once it is clicked', () => {
-    const main = new FakeMain({ projects: [project], sessions: [finished] });
+    const main = new FakeMain({ projects: [billingApi], sessions: [finished] });
     const { prompt } = openSession(main);
     const conversation = screen.getByRole('log', { name: 'Conversation' });
 

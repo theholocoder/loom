@@ -2,22 +2,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { Project, Session, SessionSetup } from '../../src/shared/api';
+import type { Session, SessionSetup } from '../../src/shared/api';
 import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 import { promptText, typeIn } from './prompt';
+import { billingApi } from './fixtures';
 
 afterEach(cleanup);
-
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 
 const branches = { defaultBase: { name: 'main', remote: true }, bases: [{ name: 'main', remote: true }], existing: [], worktrees: [] };
 
@@ -51,7 +42,7 @@ const failedSetup: SessionSetup = {
 
 function renderStarting({ discardFails = false } = {}) {
   const main: FakeMain = new FakeMain(
-    { projects: [project] },
+    { projects: [billingApi] },
     {
       'projects.branches': () => branches,
       'sessions.start': ({ prompt }) => {

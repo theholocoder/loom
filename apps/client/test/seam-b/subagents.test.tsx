@@ -2,25 +2,17 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { Project, Session, Subagent, TranscriptItem } from '../../src/shared/api';
+import type { Session, Subagent, TranscriptItem } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { fakeScrolling } from './scrolling';
+import { billingApi } from './fixtures';
 
 afterEach(() => {
   cleanup();
   window.innerWidth = 1440;
 });
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 const base: Session = {
   id: 7,
   projectId: 1,
@@ -42,7 +34,7 @@ const card = (toolCallId: string, subagentId: string, status: 'running' | 'compl
 
 function openSession(session: Partial<Session> = {}, { items = [card('call_sub', 'ses_child1')], subagents = [explore, inner], replies = {} }: { items?: TranscriptItem[]; subagents?: Subagent[]; replies?: ConstructorParameters<typeof FakeMain>[1] } = {}) {
   const shown = { ...base, ...session };
-  const main = new FakeMain({ projects: [project], sessions: [shown] }, replies);
+  const main = new FakeMain({ projects: [billingApi], sessions: [shown] }, replies);
   render(
     <ApiProvider api={main}>
       <App />

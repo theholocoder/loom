@@ -3,11 +3,12 @@ import type { SelectedLineRange } from '@pierre/diffs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { type DiffSummary, type Project, type Session } from '../../src/shared/api';
+import { type DiffSummary, type Session } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { type LayoutSettings, type SessionPanels } from '../../src/shared/panels';
 import { openFromSidebar } from './sidebar';
 import { FakeMain, HIDDEN_PANELS, SHOWN_PANELS } from './fake-main';
+import { billingApi } from './fixtures';
 
 type DiffProps = { patch: string; options: { onGutterUtilityClick?: (range: SelectedLineRange) => void } };
 const drawn = vi.hoisted(() => new Map<string, DiffProps>());
@@ -26,15 +27,6 @@ vi.mock('@pierre/diffs/react', () => ({
 
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 const session: Session = {
   id: 7,
   projectId: 1,
@@ -62,7 +54,7 @@ const patch = `diff --git a/${loginTs} b/${loginTs}\n--- a/${loginTs}\n+++ b/${l
 
 function renderApp({ panels = SHOWN_PANELS, layout = DEFAULT_SETTINGS.layout }: { panels?: SessionPanels; layout?: LayoutSettings } = {}) {
   const main = new FakeMain(
-    { projects: [project], sessions: [session, other], settings: { ...DEFAULT_SETTINGS, layout } },
+    { projects: [billingApi], sessions: [session, other], settings: { ...DEFAULT_SETTINGS, layout } },
     { 'sessions.diff': () => summary, 'sessions.diffFile': () => ({ text: patch, truncated: false }) },
   );
   main.publish('panels', panels, { sessionId: session.id });

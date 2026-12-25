@@ -4,20 +4,13 @@ import type { Project, Session } from '../../src/shared/api';
 import { emptyDashboard, FakeMain } from './fake-main';
 import { typeIn } from './prompt';
 import { renderApp } from './render-app';
+import { loom as sharedLoom } from './fixtures';
 
 afterEach(cleanup);
 
 const addProjectButton = () => within(screen.getByRole('dialog', { name: 'Projects' })).getByRole('button', { name: 'Add a Project…' });
 
-const loom: Project = {
-  id: 1,
-  name: 'loom',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/code/loom' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'theholocoder/loom' },
-};
+const loom: Project = { ...sharedLoom, checkout: { environmentId: 'native', path: '/home/dev/code/loom' } };
 
 let nextId = 1;
 function session(change: Partial<Session>): Session {
