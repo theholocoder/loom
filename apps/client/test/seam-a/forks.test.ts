@@ -3,11 +3,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { Commands, Session, TranscriptItem } from '../../src/shared/api';
-import { claudeReady, git, ready, session, signedIn, startMain, tempDir, waitFor, type AcpTurn, type Machine, type MainHarness, type OpencodeScript } from './harness';
+import { claudeReady, finished, git, ready, session, signedIn, startMain, tempDir, waitFor, type AcpTurn, type Machine, type MainHarness, type OpencodeScript } from './harness';
 import { machineWithClone } from './worktrees';
 
 const windows = process.platform === 'win32';
-const finished = (s: Session) => s.status === 'waiting' && s.waitingReason === 'finished';
 const models = [{ providerID: 'anthropic', id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', context: 200_000 }];
 const said = (text: string, messageId: string) => ({ update: { sessionUpdate: 'agent_message_chunk', messageId, content: { type: 'text', text } } });
 

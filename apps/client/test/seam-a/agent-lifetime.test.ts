@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { processEnded, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, type Machine, type OpencodeScript } from './harness';
-import type { Session, TranscriptItem } from '../../src/shared/api';
+import { processEnded, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, waiting, type Machine, type OpencodeScript } from './harness';
+import type { TranscriptItem } from '../../src/shared/api';
 import { CONTINUE_PROMPT, IDLE_STOP_MS } from '../../src/main/sessions/sessions';
 
 const models = [
@@ -20,8 +20,6 @@ async function withProject(machine: Machine, checkout: string, userDataDir?: str
   const project = await main.api.invoke('projects.link', { path: checkout });
   return { main, project };
 }
-
-const waiting = (reason: string) => (s: Session) => s.status === 'waiting' && s.waitingReason === reason;
 
 function agentPids(machine: Machine): number[] {
   return [...new Set(machine.acpMessages().map((m) => m.pid))];

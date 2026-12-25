@@ -2,8 +2,8 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
-import type { Session, TranscriptItem } from '../../src/shared/api';
-import { claudeReady, eventually, processEnded, session, startMain, tempMachine, until, waitFor, type ClaudeScript, type Machine } from './harness';
+import type { TranscriptItem } from '../../src/shared/api';
+import { claudeReady, eventually, finished, processEnded, session, startMain, tempMachine, until, waitFor, type ClaudeScript, type Machine } from './harness';
 
 const windows = process.platform === 'win32';
 
@@ -22,7 +22,6 @@ async function withClaudeCode(acp: ClaudeScript['acp'] = {}, machine: Machine = 
   return { main, machine, project, checkout };
 }
 
-const finished = (s: Session) => s.status === 'waiting' && s.waitingReason === 'finished';
 const agentSaid = (items: TranscriptItem[]) => items.filter((i) => i.kind === 'agent').map((i) => (i as { text: string }).text);
 
 describe.skipIf(windows)('a Session on Claude Code', () => {

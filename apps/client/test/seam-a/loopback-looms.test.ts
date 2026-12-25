@@ -6,8 +6,8 @@ import { quitQuestion } from '../../src/main/quit';
 import { loadIdentity } from '../../src/main/machines/identity';
 import type { TranscriptItem } from '../../src/shared/api';
 import { idOnMachine } from '../../src/shared/machine-ids';
-import { now, said, waiting } from './looms-at-work';
-import { tempDir, waitFor } from './harness';
+import { now, said } from './looms-at-work';
+import { tempDir, waitFor, waitingOn } from './harness';
 import { stranger } from './loopback-links';
 import { link, loom } from './two-looms';
 
@@ -21,7 +21,7 @@ describe('two Looms linked over the network', () => {
     const { number } = await link(laptop, workstation);
     const { api } = laptop;
     const id = idOnMachine(number, own.id);
-    await waitFor(api, 'sessions', waiting(id, 'finished'));
+    await waitFor(api, 'sessions', waitingOn(id, 'finished'));
     expect(now(api, 'machinesInView')).toEqual([{ number, name: 'workstation', reconnecting: false }]);
     await waitFor(api, 'transcript', said('Ready'), { sessionId: id });
 
@@ -29,7 +29,7 @@ describe('two Looms linked over the network', () => {
     const asked = await waitFor(api, 'transcript', (list) => list.some((i) => i.kind === 'approval' && i.state === 'asked'), { sessionId: id });
     await api.invoke('sessions.approve', { id, itemId: asked.find((i) => i.kind === 'approval')!.id, decision: 'once' });
     await waitFor(api, 'transcript', said('Pushed.'), { sessionId: id });
-    await waitFor(api, 'sessions', waiting(id, 'finished'));
+    await waitFor(api, 'sessions', waitingOn(id, 'finished'));
 
     const path = join(tempDir('loom-attached-'), 'config.yaml');
     const long = 'timeout: 30s\n'.repeat(400_000);
@@ -61,7 +61,7 @@ describe('two Looms linked over the network', () => {
     expect(quitQuestion(now(workstation.ownApi, 'sessions'))).toBe('1 Session is working: quit and stop it?');
     expect(quitQuestion(now(laptop.ownApi, 'sessions'))).toBeNull();
     workstation.machine.release('work');
-    await waitFor(laptop.api, 'sessions', waiting(id, 'finished'));
+    await waitFor(laptop.api, 'sessions', waitingOn(id, 'finished'));
     expect(quitQuestion(now(workstation.ownApi, 'sessions'))).toBeNull();
   });
 
@@ -72,7 +72,7 @@ describe('two Looms linked over the network', () => {
     const session = await api.invoke('sessions.create', { projectId: idOnMachine(number, workstation.project.id), workingCopy: 'checkout', prompt: 'Fix it' });
     let conversation: TranscriptItem[] = [];
     api.subscribe('transcript', (list) => (conversation = list), { sessionId: session.id });
-    await waitFor(api, 'sessions', waiting(session.id, 'finished'));
+    await waitFor(api, 'sessions', waitingOn(session.id, 'finished'));
 
     cable.leadTo(1);
     cable.cut();
@@ -94,7 +94,7 @@ describe('two Looms linked over the network', () => {
     const [laptop, workstation, tablet] = [await loom('laptop'), await loom('workstation'), await loom('tablet', { turns: [{ chunks: ['Ready'] }] })];
     const beyond = await link(workstation, tablet);
     const farther = await workstation.api.invoke('sessions.create', { projectId: idOnMachine(beyond.number, tablet.project.id), workingCopy: 'checkout', prompt: 'On the tablet' });
-    await waitFor(workstation.api, 'sessions', waiting(farther.id, 'finished'));
+    await waitFor(workstation.api, 'sessions', waitingOn(farther.id, 'finished'));
 
     const { number, port } = await link(laptop, workstation);
     expect(await laptop.api.invoke('sessions.list')).toEqual([]);

@@ -1,13 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
-import type { ApprovalCategory, ApprovalPolicy, Session, TranscriptItem } from '../../src/shared/api';
-import { claudeReady, processEnded, session, startMain, tempMachine, waitFor, type AcpTurn, type ClaudeScript, type ClaudeToolUse } from './harness';
+import type { ApprovalCategory, ApprovalPolicy, TranscriptItem } from '../../src/shared/api';
+import { approvals, claudeReady, processEnded, session, startMain, tempMachine, waitFor, waitingOn, type AcpTurn, type ClaudeScript, type ClaudeToolUse } from './harness';
 
 const windows = process.platform === 'win32';
 
-const waitingOn = (id: number, reason: Session['waitingReason']) => session(id, (s) => s.status === 'waiting' && s.waitingReason === reason);
-type Approval = Extract<TranscriptItem, { kind: 'approval' }>;
-const approvals = (items: TranscriptItem[]) => items.filter((i): i is Approval => i.kind === 'approval');
 type Tool = Extract<TranscriptItem, { kind: 'tool' }>;
 const toolStates = (items: TranscriptItem[]) => Object.fromEntries(items.filter((i): i is Tool => i.kind === 'tool').map((t) => [t.toolCallId, t.status]));
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ready, session, signedIn, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type Machine, type StandInModel } from './harness';
-import type { Session, TranscriptItem } from '../../src/shared/api';
+import { finished, ready, session, signedIn, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type Machine, type StandInModel } from './harness';
+import type { TranscriptItem } from '../../src/shared/api';
 
 const models: StandInModel[] = [
   { providerID: 'opencode', id: 'pulse-free', name: 'Pulse Free', context: 128_000 },
@@ -75,8 +75,6 @@ const asked = (machine: Machine) =>
     .acpMessages()
     .filter((m) => m.message.method !== undefined)
     .map(({ message: { method, params } }) => (method === 'session/set_config_option' ? `${params!.configId}=${String(params!.value)}` : method));
-
-const finished = (s: Session) => s.status === 'waiting' && s.waitingReason === 'finished';
 
 describe('the model and Effort a Session starts on', () => {
   it('sets the model and Effort picked through ACP config options before the first prompt, then offers what the agent offers', async () => {

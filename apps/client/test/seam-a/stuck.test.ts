@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, type Machine, type OpencodeScript } from './harness';
+import { ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, waiting, type Machine, type OpencodeScript } from './harness';
 import type { AgentRun, Session } from '../../src/shared/api';
 import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
 
@@ -12,7 +12,6 @@ function machineWith(acp: OpencodeScript['acp']): { machine: Machine; checkout: 
   return { machine, checkout: machine.gitRepo('billing-api') };
 }
 
-const waiting = (reason: string) => (s: Session) => s.status === 'waiting' && s.waitingReason === reason;
 const working = (s: Session) => s.status === 'working';
 
 async function statusOf(main: Awaited<ReturnType<typeof startMain>>, id: number) {

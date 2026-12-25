@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, type MainHarness, type OpencodeScript } from './harness';
-import { DEFAULT_NOTIFICATIONS, type NotificationKind, type Session } from '../../src/shared/api';
+import { ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, waiting, type MainHarness, type OpencodeScript } from './harness';
+import { DEFAULT_NOTIFICATIONS, type NotificationKind } from '../../src/shared/api';
 
 const MINUTE = 60_000;
-
-const waiting = (reason: string) => (s: Session) => s.status === 'waiting' && s.waitingReason === reason;
 
 const question = { elicit: { message: 'Which color?', requestedSchema: { type: 'object', properties: { q0: { type: 'string', title: 'Color' } }, required: [] } } };
 const write = { permission: { toolCallId: 'call_w', name: 'write', title: '/home/elsewhere/a.txt', kind: 'edit', locations: [{ path: '/home/elsewhere/a.txt' }], rawInput: { path: '/home/elsewhere/a.txt', content: 'hi\n' } } };

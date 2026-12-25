@@ -13,7 +13,7 @@ import type { PageEngine } from '../../src/main/browser/page';
 import type { Updater } from '../../src/main/updates';
 import type { LinkedLooms } from '../../src/main/machines/linked-looms';
 import type { SqliteDriver } from '../../src/main/storage/sqlite';
-import type { EnvironmentStatus, Feedback, LoomApi, Session, TopicArgs, TopicName, Topics } from '../../src/shared/api';
+import type { EnvironmentStatus, Feedback, LoomApi, Session, TopicArgs, TopicName, Topics, TranscriptItem } from '../../src/shared/api';
 import { bridgeBinaryPath } from '../../src/main/environments/bridge-path';
 import { FrameDecoder } from '../../src/main/environments/frames';
 import clientPackage from '../../package.json';
@@ -376,3 +376,11 @@ export const agentReady = (name: string) => (envs: EnvironmentStatus[]) => nativ
 export const claudeReady = agentReady('Claude Code');
 
 export const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => sessions.some((s) => s.id === id && check(s));
+
+export const waiting = (reason: Session['waitingReason']) => (s: Session) => s.status === 'waiting' && s.waitingReason === reason;
+
+export const finished = waiting('finished');
+
+export const waitingOn = (id: number, reason: Session['waitingReason']) => session(id, waiting(reason));
+
+export const approvals = (items: TranscriptItem[]) => items.filter((i): i is Extract<TranscriptItem, { kind: 'approval' }> => i.kind === 'approval');

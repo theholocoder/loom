@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { ready, session, signedIn, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type Machine, type PermissionToolCall } from './harness';
-import type { Session, TranscriptItem } from '../../src/shared/api';
+import { approvals, ready, session, signedIn, startMain, tempDir, tempMachine, until, waitFor, waitingOn, type AcpTurn, type Machine, type PermissionToolCall } from './harness';
+import type { TranscriptItem } from '../../src/shared/api';
 
-const waitingOn = (id: number, reason: Session['waitingReason']) => session(id, (s) => s.status === 'waiting' && s.waitingReason === reason);
 type Approval = Extract<TranscriptItem, { kind: 'approval' }>;
-const approvals = (items: TranscriptItem[]) => items.filter((i): i is Approval => i.kind === 'approval');
 
 function shell(command: string, cwd: string, toolCallId = 'call_sh'): { permission: PermissionToolCall } {
   return { permission: { toolCallId, name: 'shell', title: command, kind: 'execute', locations: [{ path: cwd }], rawInput: { command, cwd } } };

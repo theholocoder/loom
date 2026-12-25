@@ -4,8 +4,8 @@
 // here are as recorded from it). A Session is Working while any of them
 // runs, and they are kept, transcripts and all, with the Session.
 import { describe, expect, it } from 'vitest';
-import { appVersion, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness, type OpencodeScript } from './harness';
-import type { Session, Subagent, TranscriptItem } from '../../src/shared/api';
+import { appVersion, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, waiting, type AcpTurn, type MainHarness, type OpencodeScript } from './harness';
+import type { Subagent, TranscriptItem } from '../../src/shared/api';
 import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
 import { AcpAdapter, BACKGROUND_RUN_QUIET_MS } from '../../src/main/agents/acp-adapter';
 import type { AgentAdapter } from '../../src/main/agents/adapter';
@@ -14,8 +14,6 @@ import { OPENCODE_ACP } from '../../src/main/agents/opencode';
 const models = [{ providerID: 'opencode', id: 'pulse-free', name: 'Pulse Free' }];
 
 type Chunk = NonNullable<AcpTurn['after']>[number];
-
-const waiting = (reason: string) => (s: Session) => s.status === 'waiting' && s.waitingReason === reason;
 
 function childUpdate(child: string, what: Record<string, unknown>, { parent = '$ROOT', depth = 1, title = 'Explore auth' } = {}): Chunk {
   return { notify: { method: 'opencode/session/child_update', params: { rootSessionId: '$ROOT', childSessionId: child, parentSessionId: parent, depth, title, ...what } } };
