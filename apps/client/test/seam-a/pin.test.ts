@@ -1,22 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn } from './harness';
-
-async function waitingSession(turns: AcpTurn[] = [{ chunks: ['Done.'] }], userDataDir?: string) {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });
-  const checkout = machine.gitRepo('billing-api');
-  const main = await startMain({ machine, userDataDir });
-  await waitFor(main.api, 'environments', ready);
-  const project = await main.api.invoke('projects.link', { path: checkout });
-  const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Go' });
-  await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
-  return { main, machine, id };
-}
+import { machineWith, session, startMain, tempDir, waitFor, waitingSession } from './harness';
 
 describe('a pinned Session', () => {
   it('stays pinned after a restart, until unpinned', async () => {
     const userDataDir = tempDir('loom-pin-');
-    const { main, machine, id } = await waitingSession(undefined, userDataDir);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Done.'] }] });
+    const { main, id } = await waitingSession(machine, checkout, { userDataDir });
     await main.api.invoke('sessions.pin', { id, pinned: true });
     await waitFor(main.api, 'sessions', session(id, (s) => s.pinned === true));
     await main.close();
@@ -28,7 +17,8 @@ describe('a pinned Session', () => {
   });
 
   it('stays pinned while it works, and is unpinned once archived, staying so when reopened', async () => {
-    const { main, id } = await waitingSession([{ chunks: ['Done.'] }, { chunks: ['Again.'] }, { chunks: ['Back.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Done.'] }, { chunks: ['Again.'] }, { chunks: ['Back.'] }] });
+    const { main, id } = await waitingSession(machine, checkout);
     await main.api.invoke('sessions.pin', { id, pinned: true });
     await main.api.invoke('sessions.send', { id, prompt: 'More' });
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.pinned === true));

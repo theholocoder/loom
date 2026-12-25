@@ -1,18 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { ready, signedIn, startMain, tempMachine, waitFor, type MainHarness } from './harness';
-import type { LoomApi, Session, TerminalInfo } from '../../src/shared/api';
+import { machineWith, waitFor, waitingSession, type MainHarness } from './harness';
+import type { LoomApi, TerminalInfo } from '../../src/shared/api';
 
 async function withSession(): Promise<{ main: MainHarness; checkout: string; id: number }> {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done'] }] } });
-  const checkout = machine.gitRepo('billing-api');
-  const main = await startMain({ machine });
-  await waitFor(main.api, 'environments', ready);
-  const project = await main.api.invoke('projects.link', { path: checkout });
-  const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix it' });
-  await waitFor(main.api, 'sessions', (list: Session[]) => list.some((s) => s.id === id && s.status === 'waiting'));
-  return { main, checkout, id };
+  const { machine, checkout } = machineWith({ turns: [{ chunks: ['Done'] }] });
+  return { checkout, ...(await waitingSession(machine, checkout, { prompt: 'Fix it' })) };
 }
 
 async function outputUntil(api: LoomApi, id: number, want: string): Promise<string> {

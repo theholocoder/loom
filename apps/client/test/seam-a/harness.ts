@@ -402,3 +402,10 @@ export async function withProject(machine: Machine, checkout: string, userDataDi
   const project = await main.api.invoke('projects.link', { path: checkout });
   return { main, project };
 }
+
+export async function waitingSession(machine: Machine, checkout: string, { prompt = 'Go', userDataDir }: { prompt?: string; userDataDir?: string } = {}) {
+  const { main, project } = await withProject(machine, checkout, userDataDir);
+  const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt });
+  await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
+  return { main, id };
+}

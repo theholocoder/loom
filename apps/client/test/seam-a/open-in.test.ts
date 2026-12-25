@@ -1,18 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { launched, ready, signedIn, startMain, tempDir, tempMachine, waitFor } from './harness';
-import type { Session } from '../../src/shared/api';
+import { launched, machineWith, startMain, tempDir, tempMachine, waitFor, waitingSession } from './harness';
 
 async function withSession() {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done'] }] } });
+  const { machine, checkout } = machineWith({ turns: [{ chunks: ['Done'] }] });
   machine.installEditor('my-editor');
-  const checkout = machine.gitRepo('billing-api');
-  const main = await startMain({ machine });
-  await waitFor(main.api, 'environments', ready);
-  const project = await main.api.invoke('projects.link', { path: checkout });
-  const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix it' });
-  await waitFor(main.api, 'sessions', (list: Session[]) => list.some((s) => s.id === id && s.status === 'waiting'));
-  return { machine, main, checkout, id };
+  return { machine, checkout, ...(await waitingSession(machine, checkout, { prompt: 'Fix it' })) };
 }
 
 describe('open in editor and terminal', () => {
