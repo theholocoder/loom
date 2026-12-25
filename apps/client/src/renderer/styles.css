@@ -68,6 +68,7 @@ img.proj-avatar { object-fit: cover; }
 .logo-thread.accent { stroke: var(--accent); }
 .logo.working .logo-thread { opacity: .4; }
 .logo-light { stroke: var(--work); stroke-dasharray: 30 70; animation: logo-light 1.6s linear infinite; }
+.logo.resting .logo-light { animation-play-state: paused; }
 @keyframes logo-light { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: reduce) { .logo.working .logo-thread { opacity: 1; } .logo-light { display: none; } }
 .search { display: flex; align-items: center; gap: 8px; background: var(--panel2); border-radius: 22px; padding: 8px 14px; color: var(--muted); cursor: text; }
