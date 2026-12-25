@@ -1,98 +1,17 @@
 import { cleanup, createEvent, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Session, TerminalInfo } from '../../src/shared/api';
 import type { SessionPanels } from '../../src/shared/panels';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { renderApp } from './render-app';
-import { billingApi } from './fixtures';
+import { fakeMainWithTerminals, screens } from './terminals';
 
-const screens = vi.hoisted(() => [] as FakeScreen[]);
-interface FakeScreen {
-  element: HTMLElement;
-  shown: string;
-  type(data: string): void;
-  disposed: boolean;
-}
-vi.mock('../../src/renderer/terminal-screen', () => ({
-  createTerminalScreen: () => {
-    const element = document.createElement('div');
-    element.className = 'terminal-screen';
-    const input = document.createElement('textarea');
-    input.setAttribute('aria-label', 'Terminal input');
-    element.append(input);
-    const listeners: Array<(data: string) => void> = [];
-    const fake: FakeScreen & Record<string, unknown> = {
-      element,
-      shown: '',
-      disposed: false,
-      type: (data: string) => listeners.forEach((l) => l(data)),
-      write: (data: Uint8Array, shown: () => void) => {
-        fake.shown += new TextDecoder().decode(data);
-        shown();
-      },
-      onInput: (listener: (data: string) => void) => listeners.push(listener),
-      fit: () => ({ cols: 100, rows: 20 }),
-      focus: () => input.focus(),
-      restyle: () => {},
-      dispose: () => {
-        fake.disposed = true;
-        element.remove();
-      },
-    };
-    screens.push(fake);
-    return fake;
-  },
-}));
+vi.mock('../../src/renderer/terminal-screen', () => import('./terminals'));
 
 afterEach(() => {
   cleanup();
   screens.length = 0;
 });
-
-const session = (id: number, title: string): Session => ({
-  id,
-  projectId: 1,
-  title,
-  workingCopy: { kind: 'worktree', path: `/home/dev/loom/worktrees/billing-api/${id}` },
-  branch: `loom/${id}`,
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: id,
-  updatedAt: id,
-});
-const login = session(7, 'Fix login');
-const billing = session(8, 'Fix billing');
-
-function fakeMain(sessions: Session[] = [login, billing], handlers: NonNullable<ConstructorParameters<typeof FakeMain>[1]> = {}) {
-  let next = 1;
-  const opened = new Map<number, number>();
-  const lists = new Map<number, TerminalInfo[]>();
-  const main: FakeMain = new FakeMain(
-    { projects: [billingApi], sessions },
-    {
-      'terminals.open': ({ sessionId }) => {
-        const number = (opened.get(sessionId) ?? 0) + 1;
-        opened.set(sessionId, number);
-        const terminal = { id: next++, sessionId, title: `Terminal ${number}` };
-        lists.set(sessionId, [...(lists.get(sessionId) ?? []), terminal]);
-        main.publish('terminals', lists.get(sessionId)!, { sessionId });
-        return terminal;
-      },
-      'terminals.close': ({ id }) => {
-        for (const [sessionId, list] of lists) {
-          if (!list.some((t) => t.id === id)) continue;
-          lists.set(sessionId, list.filter((t) => t.id !== id));
-          main.publish('terminals', lists.get(sessionId)!, { sessionId });
-        }
-      },
-      ...handlers,
-    },
-  );
-  return main;
-}
 
 const sideArea = () => screen.queryByRole('complementary', { name: 'Side area' });
 const dock = () => screen.queryByRole('region', { name: 'Dock' });
@@ -113,7 +32,7 @@ const rightClick = (element: HTMLElement) => {
 
 describe('moving a Panel', () => {
   it("takes Changes to the Dock from its tab's right-click menu, kept in the Layout, the Side area it leaves empty hidden", () => {
-    const main = renderApp(fakeMain());
+    const main = renderApp(fakeMainWithTerminals());
     openFromSidebar('Fix login');
     const menu = rightClick(tab(sideArea(), 'Changes'));
     expect(menuItems(menu)).toEqual(['Move to the Dock', 'Review mode', 'Close']);
@@ -128,7 +47,7 @@ describe('moving a Panel', () => {
   });
 
   it("brings it back from the Dock's ⋯ menu, which offers no Review mode there", () => {
-    const main = fakeMain();
+    const main = fakeMainWithTerminals();
     main.publish('settings', { ...main.value('settings'), layout: { ...main.value('settings').layout, area: { changes: 'dock' } } });
     renderApp(main);
     openFromSidebar('Fix login');
@@ -148,7 +67,7 @@ describe('moving a Panel', () => {
   });
 
   it('takes it there in the other Sessions too, a new one opening with it there', () => {
-    const main = renderApp(fakeMain());
+    const main = renderApp(fakeMainWithTerminals());
     openFromSidebar('Fix login');
     fireEvent.click(within(rightClick(tab(sideArea(), 'Changes'))).getByRole('menuitem', { name: 'Move to the Dock' }));
 
@@ -161,7 +80,7 @@ describe('moving a Panel', () => {
   it('goes back where it was when settings refuse to keep the move', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const main = renderApp(
-      fakeMain([login, billing], {
+      fakeMainWithTerminals({
         'settings.setPanelPlace': () => {
           throw new Error('database is locked');
         },
@@ -176,7 +95,7 @@ describe('moving a Panel', () => {
   });
 
   it('takes every Terminal with the one moved, and Ctrl+` and the + menu then work in the Side area', async () => {
-    const main = renderApp(fakeMain());
+    const main = renderApp(fakeMainWithTerminals());
     openFromSidebar('Fix login');
     toggleTerminal();
     await waitFor(() => expect(tabNames(dock())).toEqual(['Terminal 1']));
@@ -210,7 +129,7 @@ describe('moving a Panel', () => {
   });
 
   it('leaves Review mode for a Panel brought into the Side area', async () => {
-    renderApp(fakeMain());
+    renderApp(fakeMainWithTerminals());
     openFromSidebar('Fix login');
     toggleTerminal();
     await waitFor(() => expect(tabNames(dock())).toEqual(['Terminal 1']));
@@ -252,7 +171,7 @@ async function withTerminalInSide(main: FakeMain) {
 
 describe('splitting an area', () => {
   it("splits the Side area from a tab's menu, the kind kept in its second stack, and joins them again", async () => {
-    const main = fakeMain();
+    const main = fakeMainWithTerminals();
     await withTerminalInSide(main);
     const menu = rightClick(tab(sideArea(), 'Terminal 1'));
     expect(menuItems(menu)).toEqual(['Move to the Dock', 'Split down', 'Close']);
@@ -280,7 +199,7 @@ describe('splitting an area', () => {
   });
 
   it('keeps the split for the other Sessions, a Panel of the kind opening in its stack', async () => {
-    const main = fakeMain();
+    const main = fakeMainWithTerminals();
     await withTerminalInSide(main);
     fireEvent.click(within(rightClick(tab(sideArea(), 'Terminal 1'))).getByRole('menuitem', { name: 'Split down' }));
 
@@ -293,7 +212,7 @@ describe('splitting an area', () => {
   });
 
   it("sizes the second stack by its Panel's size along the area, the area by the larger of the two", async () => {
-    const main = fakeMain();
+    const main = fakeMainWithTerminals();
     await withTerminalInSide(main);
     fireEvent.click(within(rightClick(tab(sideArea(), 'Terminal 1'))).getByRole('menuitem', { name: 'Split down' }));
     expect(sideArea()!.style.width).toBe('640px');
@@ -313,7 +232,7 @@ describe('splitting an area', () => {
   });
 
   it('offers no split for a stack of one kind', async () => {
-    renderApp(fakeMain());
+    renderApp(fakeMainWithTerminals());
     openFromSidebar('Fix login');
     toggleTerminal();
     await waitFor(() => expect(tabNames(dock())).toEqual(['Terminal 1']));
@@ -326,7 +245,7 @@ describe('splitting an area', () => {
 
 describe('dragging a tab', () => {
   it('takes it to the Dock, not shown, through the strip shown for it while dragging', () => {
-    const main = renderApp(fakeMain());
+    const main = renderApp(fakeMainWithTerminals());
     openFromSidebar('Fix login');
     expect(screen.queryByText('Move to the Dock')).toBeNull();
     fireEvent.dragStart(tab(sideArea(), 'Changes'));
@@ -343,7 +262,7 @@ describe('dragging a tab', () => {
   });
 
   it("puts it among the other area's tabs where it is dropped", async () => {
-    const main = renderApp(fakeMain());
+    const main = renderApp(fakeMainWithTerminals());
     openFromSidebar('Fix login');
     toggleTerminal();
     await waitFor(() => expect(tabNames(dock())).toEqual(['Terminal 1']));
@@ -366,7 +285,7 @@ describe('dragging a tab', () => {
   });
 
   it("splits an area dropped on the far half of its Panel, and joins a stack dropped on the near half", async () => {
-    const main = renderApp(fakeMain());
+    const main = renderApp(fakeMainWithTerminals());
     openFromSidebar('Fix login');
     toggleTerminal();
     await waitFor(() => expect(tabNames(dock())).toEqual(['Terminal 1']));
@@ -388,7 +307,7 @@ describe('dragging a tab', () => {
   });
 
   it('splits the Dock side by side', async () => {
-    const main = renderApp(fakeMain());
+    const main = renderApp(fakeMainWithTerminals());
     openFromSidebar('Fix login');
     toggleTerminal();
     await waitFor(() => expect(tabNames(dock())).toEqual(['Terminal 1']));
@@ -405,7 +324,7 @@ describe('dragging a tab', () => {
 
 describe('dragging a tab in Review mode', () => {
   it('offers no strip over the Panel in review', async () => {
-    renderApp(fakeMain());
+    renderApp(fakeMainWithTerminals());
     openFromSidebar('Fix login');
     toggleTerminal();
     await waitFor(() => expect(tabNames(dock())).toEqual(['Terminal 1']));

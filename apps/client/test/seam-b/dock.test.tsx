@@ -3,99 +3,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiProvider } from '../../src/renderer/api';
 import { idOnMachine } from '../../src/shared/machine-ids';
 import { TerminalView } from '../../src/renderer/TerminalView';
-import type { Session, TerminalInfo } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { renderApp } from './render-app';
 import { billingApi } from './fixtures';
+import { fakeMainWithTerminals, login, screens } from './terminals';
 
-// jsdom has no layout for xterm: each screen is a stand-in that keeps what it
-// was given to show, and can be typed into.
-const screens = vi.hoisted(() => [] as FakeScreen[]);
-interface FakeScreen {
-  element: HTMLElement;
-  shown: string;
-  type(data: string): void;
-  disposed: boolean;
-}
-vi.mock('../../src/renderer/terminal-screen', () => ({
-  createTerminalScreen: () => {
-    const element = document.createElement('div');
-    element.className = 'terminal-screen';
-    const input = document.createElement('textarea');
-    input.setAttribute('aria-label', 'Terminal input');
-    element.append(input);
-    const listeners: Array<(data: string) => void> = [];
-    const fake: FakeScreen & Record<string, unknown> = {
-      element,
-      shown: '',
-      disposed: false,
-      type: (data: string) => listeners.forEach((l) => l(data)),
-      write: (data: Uint8Array, shown: () => void) => {
-        fake.shown += new TextDecoder().decode(data);
-        shown();
-      },
-      onInput: (listener: (data: string) => void) => listeners.push(listener),
-      fit: () => ({ cols: 100, rows: 20 }),
-      focus: () => input.focus(),
-      restyle: () => {},
-      dispose: () => {
-        fake.disposed = true;
-        element.remove();
-      },
-    };
-    screens.push(fake);
-    return fake;
-  },
-}));
+vi.mock('../../src/renderer/terminal-screen', () => import('./terminals'));
 
 afterEach(() => {
   cleanup();
   screens.length = 0;
 });
-
-const session = (id: number, title: string): Session => ({
-  id,
-  projectId: 1,
-  title,
-  workingCopy: { kind: 'worktree', path: `/home/dev/loom/worktrees/billing-api/${id}` },
-  branch: `loom/${id}`,
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: id,
-  updatedAt: id,
-});
-const login = session(7, 'Fix login');
-const billing = session(8, 'Fix billing');
-
-function fakeMain(sessions: Session[] = [login, billing]) {
-  let next = 1;
-  const opened = new Map<number, number>();
-  const lists = new Map<number, TerminalInfo[]>();
-  const main: FakeMain = new FakeMain(
-    { projects: [billingApi], sessions },
-    {
-      'terminals.open': ({ sessionId }) => {
-        const number = (opened.get(sessionId) ?? 0) + 1;
-        opened.set(sessionId, number);
-        const terminal = { id: next++, sessionId, title: `Terminal ${number}` };
-        lists.set(sessionId, [...(lists.get(sessionId) ?? []), terminal]);
-        main.publish('terminals', lists.get(sessionId)!, { sessionId });
-        return terminal;
-      },
-      'terminals.close': ({ id }) => {
-        for (const [sessionId, list] of lists) {
-          if (!list.some((t) => t.id === id)) continue;
-          lists.set(sessionId, list.filter((t) => t.id !== id));
-          main.publish('terminals', lists.get(sessionId)!, { sessionId });
-        }
-      },
-    },
-  );
-  return main;
-}
 
 const openSession = (title: string) => openFromSidebar(title);
 const dock = () => screen.queryByRole('region', { name: 'Dock' });
@@ -105,7 +24,7 @@ const focusedInput = () => screen.getByRole('textbox', { name: 'Terminal input' 
 
 describe('the dock', () => {
   it("is opened by Ctrl+`, on a terminal it starts in the open Session, with the focus in it", async () => {
-    const main = renderApp(fakeMain());
+    const main = renderApp(fakeMainWithTerminals());
     openSession('Fix login');
     expect(dock()).toBeNull();
 
@@ -118,7 +37,7 @@ describe('the dock', () => {
   });
 
   it('is shown and hidden by a button in the Session header too', async () => {
-    renderApp(fakeMain());
+    renderApp(fakeMainWithTerminals());
     openSession('Fix login');
     const header = screen.getByRole('region', { name: 'Session header' });
 
@@ -130,7 +49,7 @@ describe('the dock', () => {
   });
 
   it("shows what the terminal prints, acknowledging it once shown, and sends what is typed to its shell", async () => {
-    const main = renderApp(fakeMain());
+    const main = renderApp(fakeMainWithTerminals());
     openSession('Fix login');
     toggleTerminal();
     await waitFor(() => expect(screens).toHaveLength(1));
@@ -146,7 +65,7 @@ describe('the dock', () => {
   });
 
   it('starts its screen again when its output is replayed after a reconnection', async () => {
-    const main = renderApp(fakeMain());
+    const main = renderApp(fakeMainWithTerminals());
     openSession('Fix login');
     toggleTerminal();
     await waitFor(() => expect(screens).toHaveLength(1));
@@ -160,7 +79,7 @@ describe('the dock', () => {
   });
 
   it('opens more terminals as tabs, closes one with its ×, and hides once the last is gone', async () => {
-    const main = renderApp(fakeMain());
+    const main = renderApp(fakeMainWithTerminals());
     openSession('Fix login');
     toggleTerminal();
     await waitFor(() => expect(terminalTabs()).toHaveLength(1));
@@ -186,7 +105,7 @@ describe('the dock', () => {
   });
 
   it('has its tabs as one Tab stop, the arrow keys moving between them', async () => {
-    renderApp(fakeMain());
+    renderApp(fakeMainWithTerminals());
     openSession('Fix login');
     toggleTerminal();
     await waitFor(() => expect(terminalTabs()).toHaveLength(1));
@@ -204,7 +123,7 @@ describe('the dock', () => {
   });
 
   it('is open or not for each Session, and keeps its terminals going while another Session is shown', async () => {
-    const main = renderApp(fakeMain());
+    const main = renderApp(fakeMainWithTerminals());
     openSession('Fix login');
     toggleTerminal();
     await waitFor(() => expect(screens).toHaveLength(1));
@@ -221,7 +140,7 @@ describe('the dock', () => {
   });
 
   it('keeps Loom shortcuts away from a focused terminal, all but Ctrl+K, Ctrl+? and Ctrl+`, which hides the dock', async () => {
-    renderApp(fakeMain());
+    renderApp(fakeMainWithTerminals());
     openSession('Fix login');
     toggleTerminal();
     await waitFor(() => expect(document.activeElement).toBe(focusedInput()));
@@ -245,7 +164,7 @@ describe('the dock', () => {
   });
 
   it('focuses the terminal on Ctrl+` when the dock is open but the focus is elsewhere', async () => {
-    renderApp(fakeMain());
+    renderApp(fakeMainWithTerminals());
     openSession('Fix login');
     toggleTerminal();
     await waitFor(() => expect(document.activeElement).toBe(focusedInput()));
@@ -258,7 +177,7 @@ describe('the dock', () => {
   });
 
   it('is resized by its top edge, with the arrow keys', async () => {
-    const main = renderApp(fakeMain());
+    const main = renderApp(fakeMainWithTerminals());
     openSession('Fix login');
     toggleTerminal();
     await waitFor(() => expect(terminalTabs()).toHaveLength(1));
@@ -273,7 +192,7 @@ describe('the dock', () => {
   });
 
   it('opens at the height the Layout has for Terminals', async () => {
-    const main = fakeMain();
+    const main = fakeMainWithTerminals();
     main.publish('settings', { ...main.value('settings'), layout: { area: {}, stack: {}, width: {}, height: { terminal: 333 } } });
     renderApp(main);
     openSession('Fix login');
@@ -283,7 +202,7 @@ describe('the dock', () => {
   });
 
   it("keeps each Session's Terminal tabs while Loom runs, and offers every Panel in its + menu", async () => {
-    const main = renderApp(fakeMain());
+    const main = renderApp(fakeMainWithTerminals());
     openSession('Fix login');
     toggleTerminal();
     await waitFor(() => expect(terminalTabs()).toHaveLength(1));
@@ -293,7 +212,7 @@ describe('the dock', () => {
   });
 
   it('brings a Panel of the Side area into it from its + menu, its kind kept there', async () => {
-    const main = renderApp(fakeMain());
+    const main = renderApp(fakeMainWithTerminals());
     openSession('Fix login');
     toggleTerminal();
     await waitFor(() => expect(terminalTabs()).toHaveLength(1));
@@ -322,7 +241,7 @@ describe('the dock', () => {
   });
 
   it('leaves Open in terminal, for the terminal app, in the palette without a shortcut', () => {
-    renderApp(fakeMain());
+    renderApp(fakeMainWithTerminals());
     openSession('Fix login');
     fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });
     const palette = screen.getByRole('dialog');
