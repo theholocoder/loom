@@ -1,5 +1,4 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { SelectedLineRange } from '@pierre/diffs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
@@ -9,21 +8,9 @@ import { type LayoutSettings, type SessionPanels } from '../../src/shared/panels
 import { openFromSidebar } from './sidebar';
 import { FakeMain, HIDDEN_PANELS, SHOWN_PANELS } from './fake-main';
 import { billingApi, worktreeSession } from './fixtures';
+import { drawn } from './patch-diff';
 
-type DiffProps = { patch: string; options: { onGutterUtilityClick?: (range: SelectedLineRange) => void } };
-const drawn = vi.hoisted(() => new Map<string, DiffProps>());
-
-vi.mock('@pierre/diffs/react', () => ({
-  PatchDiff: (props: DiffProps & { lineAnnotations?: Array<{ metadata?: string }>; renderAnnotation?: (a: unknown) => React.ReactNode }) => {
-    drawn.set(props.patch, props);
-    return (
-      <div>
-        <pre data-testid="patch-diff">{props.patch}</pre>
-        {props.lineAnnotations?.map((a) => <div key={a.metadata}>{props.renderAnnotation?.(a)}</div>)}
-      </div>
-    );
-  },
-}));
+vi.mock('@pierre/diffs/react', () => import('./patch-diff'));
 
 afterEach(cleanup);
 

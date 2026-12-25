@@ -1,6 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { SelectedLineRange } from '@pierre/diffs';
-import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
@@ -10,31 +9,9 @@ import { DEFAULT_SETTINGS, type SettingsChange } from '../../src/shared/settings
 import { FakeMain, HIDDEN_PANELS } from './fake-main';
 import { typeIn } from './prompt';
 import { billingApi, worktreeSession } from './fixtures';
+import { drawn } from './patch-diff';
 
-type DiffProps = {
-  patch: string;
-  options: { onGutterUtilityClick?: (range: SelectedLineRange) => void } & Record<string, unknown>;
-  lineAnnotations?: Array<{ side: string; lineNumber: number; metadata?: string }>;
-  selectedLines?: SelectedLineRange | null;
-  renderAnnotation?: (annotation: { side: string; lineNumber: number; metadata?: string }) => ReactNode;
-};
-const drawn = vi.hoisted(() => new Map<string, DiffProps>());
-
-// The library draws in a shadow DOM and highlights asynchronously; these tests
-// stop at the data Loom hands it, and at what it calls back with.
-vi.mock('@pierre/diffs/react', () => ({
-  PatchDiff: (props: DiffProps) => {
-    drawn.set(props.patch, props);
-    return (
-      <div>
-        <pre data-testid="patch-diff" data-options={JSON.stringify(props.options)} data-selected={JSON.stringify(props.selectedLines ?? null)}>
-          {props.patch}
-        </pre>
-        {props.lineAnnotations?.map((a) => <div key={`${a.side}:${a.lineNumber}:${a.metadata}`}>{props.renderAnnotation?.(a)}</div>)}
-      </div>
-    );
-  },
-}));
+vi.mock('@pierre/diffs/react', () => import('./patch-diff'));
 
 afterEach(cleanup);
 

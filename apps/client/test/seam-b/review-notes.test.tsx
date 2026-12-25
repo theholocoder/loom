@@ -1,5 +1,4 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
@@ -7,25 +6,11 @@ import type { DiffFile, DiffSummary, MergeRequestDetails, MergeRequestDiff, Proj
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
 import { billingApi, worktreeSession } from './fixtures';
+import { drawn } from './patch-diff';
 
 type Handlers = NonNullable<ConstructorParameters<typeof FakeMain>[1]>;
 
-type Annotation = { side: string; lineNumber: number; metadata?: string };
-type DiffProps = { patch: string; lineAnnotations?: Annotation[]; renderAnnotation?: (annotation: Annotation) => ReactNode };
-const drawn = vi.hoisted(() => new Map<string, DiffProps>());
-
-// The library draws in a shadow DOM; these tests stop at the notes Loom hands it, drawn as it would under their lines.
-vi.mock('@pierre/diffs/react', () => ({
-  PatchDiff: (props: DiffProps) => {
-    drawn.set(props.patch, props);
-    return (
-      <div>
-        <pre data-testid="patch-diff">{props.patch}</pre>
-        {props.lineAnnotations?.map((a) => <div key={`${a.side}:${a.lineNumber}:${a.metadata}`}>{props.renderAnnotation?.(a)}</div>)}
-      </div>
-    );
-  },
-}));
+vi.mock('@pierre/diffs/react', () => import('./patch-diff'));
 
 afterEach(() => {
   cleanup();
