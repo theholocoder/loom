@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { AgentConfig, Commands, ModelChoice, Project, Session, TranscriptItem } from '../../src/shared/api';
+import type { AgentConfig, ModelChoice, Project, Session, TranscriptItem } from '../../src/shared/api';
 import { startNewSession } from './new-session';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
@@ -29,6 +29,10 @@ const agentConfig: AgentConfig = {
 
 const finished: Session = { ...finishedSession, title: 'Say hello', agentConfig };
 
+function startingIn(project: Project) {
+  return renderApp(new FakeMain({ projects: [project] }, { 'projects.models': () => probed, 'sessions.start': () => finished }));
+}
+
 function open(session: Session) {
   if (session.status === 'working') fireEvent.click(screen.getByRole('button', { name: 'Working' }));
   openFromSidebar(session.title);
@@ -45,26 +49,14 @@ function listed(name: string) {
 
 describe('the model and Effort before a Session exists', () => {
   it("lists the models OpenCode offers in the Project's checkout by name, provider/model beside, starting on the one picked with its Effort", async () => {
-    const created: unknown[] = [];
-    const main = renderApp(
-      new FakeMain(
-        { projects: [project] },
-        {
-          'projects.models': () => probed,
-          'sessions.start': (params) => {
-            created.push(params);
-            return finished;
-          },
-        },
-      ),
-    );
+    const main = startingIn(project);
     const pane = startNewSession();
     const model = agentOptions(pane);
     expect(model.textContent).toBe('Default model');
     fireEvent.click(model);
     expect(screen.queryByRole('listbox', { name: 'Effort' })).toBeNull();
     await waitFor(() => expect(listed('Models')).toEqual(['Pulse Freeopencode/pulse-free', 'Claude Sonnet 5.5anthropic/claude-sonnet-5-5']));
-    expect(main.invoked.filter((i) => i.command === 'projects.models')).toEqual([{ command: 'projects.models', params: { id: 1, agent: 'OpenCode' } }]);
+    expect(main.calls('projects.models')).toEqual([{ id: 1, agent: 'OpenCode' }]);
     fireEvent.click(screen.getByRole('option', { name: /claude-sonnet-5-5/ }));
     expect(model.textContent).toBe('Claude Sonnet 5.5 · Effort: default');
     expect(model.title).toBe('anthropic/claude-sonnet-5-5');
@@ -74,24 +66,12 @@ describe('the model and Effort before a Session exists', () => {
 
     typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Hi');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(created).toHaveLength(1));
-    expect(created[0]).toMatchObject({ model: 'anthropic/claude-sonnet-5-5', effort: 'high', prompt: 'Hi' });
+    await waitFor(() => expect(main.calls('sessions.start')).toHaveLength(1));
+    expect(main.calls('sessions.start')[0]).toMatchObject({ model: 'anthropic/claude-sonnet-5-5', effort: 'high', prompt: 'Hi' });
   });
 
   it("leaves the model to the agent when none is picked, and offers no Effort for a model that takes none", async () => {
-    const created: Array<Commands['sessions.start']['params']> = [];
-    renderApp(
-      new FakeMain(
-        { projects: [project] },
-        {
-          'projects.models': () => probed,
-          'sessions.start': (params) => {
-            created.push(params);
-            return finished;
-          },
-        },
-      ),
-    );
+    const main = startingIn(project);
     const pane = startNewSession();
     fireEvent.click(agentOptions(pane));
     await waitFor(() => screen.getByRole('option', { name: /pulse-free/ }));
@@ -100,9 +80,9 @@ describe('the model and Effort before a Session exists', () => {
 
     typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Hi');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(created).toHaveLength(1));
-    expect(created[0]!.model).toBe('opencode/pulse-free');
-    expect(created[0]).not.toHaveProperty('effort');
+    await waitFor(() => expect(main.calls('sessions.start')).toHaveLength(1));
+    expect(main.calls('sessions.start')[0]!.model).toBe('opencode/pulse-free');
+    expect(main.calls('sessions.start')[0]).not.toHaveProperty('effort');
   });
 
   it('says which model the default is, once OpenCode has said', async () => {
@@ -118,11 +98,11 @@ describe('the model and Effort before a Session exists', () => {
     let asked = 0;
     const main = renderApp(new FakeMain({ projects: [project] }, { 'projects.models': () => (asked++ === 0 ? [] : probed) }));
     const pane = startNewSession();
-    await waitFor(() => expect(main.invoked.filter((i) => i.command === 'projects.models')).toHaveLength(1));
+    await waitFor(() => expect(main.calls('projects.models')).toHaveLength(1));
 
     fireEvent.click(agentOptions(pane));
     await waitFor(() => expect(listed('Models')).toEqual(['Pulse Freeopencode/pulse-free', 'Claude Sonnet 5.5anthropic/claude-sonnet-5-5']));
-    expect(main.invoked.filter((i) => i.command === 'projects.models')).toHaveLength(2);
+    expect(main.calls('projects.models')).toHaveLength(2);
   });
 
   it("says why the models couldn't be listed", async () => {
@@ -146,42 +126,18 @@ describe("a Project's default model", () => {
   const withDefault: Project = { ...project, defaultModel: { model: 'anthropic/claude-sonnet-5-5', effort: 'max' } };
 
   it('is what a new Session in it starts on, with its Effort', async () => {
-    const created: Array<Commands['sessions.start']['params']> = [];
-    renderApp(
-      new FakeMain(
-        { projects: [withDefault] },
-        {
-          'projects.models': () => probed,
-          'sessions.start': (params) => {
-            created.push(params);
-            return finished;
-          },
-        },
-      ),
-    );
+    const main = startingIn(withDefault);
     const pane = startNewSession();
 
     await waitFor(() => expect(agentOptions(pane).textContent).toBe('Claude Sonnet 5.5 · Effort: max'));
     typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Hi');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(created).toHaveLength(1));
-    expect(created[0]).toMatchObject({ model: 'anthropic/claude-sonnet-5-5', effort: 'max' });
+    await waitFor(() => expect(main.calls('sessions.start')).toHaveLength(1));
+    expect(main.calls('sessions.start')[0]).toMatchObject({ model: 'anthropic/claude-sonnet-5-5', effort: 'max' });
   });
 
   it('gives way to a model picked, which starts on its own default Effort', async () => {
-    const created: Array<Commands['sessions.start']['params']> = [];
-    renderApp(
-      new FakeMain(
-        { projects: [withDefault] },
-        {
-          'projects.models': () => probed,
-          'sessions.start': (params) => {
-            created.push(params);
-            return finished;
-          },
-        },
-      ),
-    );
+    const main = startingIn(withDefault);
     const pane = startNewSession();
     fireEvent.click(agentOptions(pane));
     await waitFor(() => screen.getByRole('option', { name: /pulse-free/ }));
@@ -189,9 +145,9 @@ describe("a Project's default model", () => {
 
     typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Hi');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(created).toHaveLength(1));
-    expect(created[0]!.model).toBe('opencode/pulse-free');
-    expect(created[0]).not.toHaveProperty('effort');
+    await waitFor(() => expect(main.calls('sessions.start')).toHaveLength(1));
+    expect(main.calls('sessions.start')[0]!.model).toBe('opencode/pulse-free');
+    expect(main.calls('sessions.start')[0]).not.toHaveProperty('effort');
   });
 });
 
@@ -288,8 +244,7 @@ describe('the agent options before a Session exists', () => {
   const primaryAgents = [{ id: 'build', name: 'Build' }, { id: 'plan', name: 'Plan', description: 'Plans first.' }];
 
   it('picks the model, Effort and primary agent in one opening, and starts the Session on them', async () => {
-    const created: unknown[] = [];
-    renderApp(new FakeMain({ projects: [project] }, { 'projects.models': () => probed, 'projects.primaryAgents': () => primaryAgents, 'sessions.start': (params) => (created.push(params), finished) }));
+    const main = renderApp(new FakeMain({ projects: [project] }, { 'projects.models': () => probed, 'projects.primaryAgents': () => primaryAgents, 'sessions.start': () => finished }));
     const pane = startNewSession();
     const options = agentOptions(pane);
 
@@ -302,13 +257,12 @@ describe('the agent options before a Session exists', () => {
 
     typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Hi');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(created).toHaveLength(1));
-    expect(created[0]).toMatchObject({ model: 'anthropic/claude-sonnet-5-5', effort: 'high', primaryAgent: 'plan' });
+    await waitFor(() => expect(main.calls('sessions.start')).toHaveLength(1));
+    expect(main.calls('sessions.start')[0]).toMatchObject({ model: 'anthropic/claude-sonnet-5-5', effort: 'high', primaryAgent: 'plan' });
   });
 
   it('leaves the primary agent to the agent by default, and offers none when it has none', async () => {
-    const created: unknown[] = [];
-    renderApp(new FakeMain({ projects: [project] }, { 'projects.models': () => probed, 'sessions.start': (params) => (created.push(params), finished) }));
+    const main = startingIn(project);
     const pane = startNewSession();
     fireEvent.click(agentOptions(pane));
     await waitFor(() => screen.getByRole('option', { name: /pulse-free/ }));
@@ -316,8 +270,8 @@ describe('the agent options before a Session exists', () => {
 
     typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Hi');
     fireEvent.click(within(pane).getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(created).toHaveLength(1));
-    expect(created[0]).not.toHaveProperty('primaryAgent');
+    await waitFor(() => expect(main.calls('sessions.start')).toHaveLength(1));
+    expect(main.calls('sessions.start')[0]).not.toHaveProperty('primaryAgent');
   });
 
   it('works with the keyboard alone', async () => {
