@@ -1,25 +1,17 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
 import type { BabysitCheck, DiffSummary, Project, Session, TranscriptItem } from '../../src/shared/api';
 import { Dates, ownLocale } from '../../src/shared/dates';
 import { settingsPage } from './settings-page';
 import { FakeMain } from './fake-main';
 import { recordScrollsIntoView } from './scrolling';
 import { openFromSidebar } from './sidebar';
+import { renderApp } from './render-app';
+import { loom } from './fixtures';
 
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'loom',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/loom' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/loom' },
-};
+const project: Project = { ...loom, forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/loom' } };
 const url = 'https://github.com/acme/loom/pull/12';
 
 function session(fields: Partial<Session> = {}): Session {
@@ -27,11 +19,7 @@ function session(fields: Partial<Session> = {}): Session {
 }
 
 function open(main: FakeMain) {
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
-  );
+  renderApp(main);
   openFromSidebar('Fix login');
   return screen.getByRole('log', { name: 'Conversation' });
 }
@@ -342,11 +330,7 @@ describe("the Glance strip's Merge request", () => {
 describe('the auto-prompt default in Settings', () => {
   it('is off to begin with, and saves a change', async () => {
     const main = new FakeMain({ projects: [project] });
-    render(
-      <ApiProvider api={main}>
-        <App />
-      </ApiProvider>,
-    );
+    renderApp(main);
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     settingsPage('Sessions');
     const box = screen.getByRole('checkbox', { name: 'Auto-prompt new Sessions' }) as HTMLInputElement;
@@ -362,11 +346,7 @@ describe('a Merge request merged or closed', () => {
   it('badges a Session held back by unsaved work in the Inbox, and says why in its conversation', () => {
     const main = new FakeMain({ projects: [project], sessions: [session({ waitingReason: 'unsaved-work', mergeRequestState: 'merged' })] });
     main.publish('transcript', [{ kind: 'merge-request-ended', id: 0, number: 12, url, state: 'merged', archived: false, unsavedWork: { uncommitted: true, unpushedCommits: 2, detached: false } }], { sessionId: 1 });
-    render(
-      <ApiProvider api={main}>
-        <App />
-      </ApiProvider>,
-    );
+    renderApp(main);
     const row = screen.getByRole('listitem', { name: 'Fix login' });
     expect(within(row).getByText('Merged with unsaved work')).toBeTruthy();
 
@@ -379,11 +359,7 @@ describe('a Merge request merged or closed', () => {
     const unsavedWork = { uncommitted: true, unpushedCommits: 0, detached: false };
     const main = new FakeMain({ projects: [project], sessions: [session({ waitingReason: 'unsaved-work', mergeRequestState: 'merged' })] }, { 'sessions.archive': () => ({ archived: false, unsavedWork }) });
     main.publish('transcript', [{ kind: 'merge-request-ended', id: 0, number: 12, url, state: 'merged', archived: false, unsavedWork, branch: 'loom/fix-login' }], { sessionId: 1 });
-    render(
-      <ApiProvider api={main}>
-        <App />
-      </ApiProvider>,
-    );
+    renderApp(main);
     fireEvent.click(within(screen.getByRole('listitem', { name: 'Fix login' })).getByRole('button', { name: 'Fix login' }));
     const card = within(screen.getByRole('log', { name: 'Conversation' })).getByRole('note');
     expect(within(card).queryByRole('button', { name: 'Delete branch' })).toBeNull();
@@ -396,22 +372,14 @@ describe('a Merge request merged or closed', () => {
 
   it('badges one closed without merging as closed', () => {
     const main = new FakeMain({ projects: [project], sessions: [session({ waitingReason: 'unsaved-work', mergeRequestState: 'closed' })] });
-    render(
-      <ApiProvider api={main}>
-        <App />
-      </ApiProvider>,
-    );
+    renderApp(main);
     expect(within(screen.getByRole('listitem', { name: 'Fix login' })).getByText('Closed with unsaved work')).toBeTruthy();
   });
 
   it('marks the Archived section and row of a Session archived as closed without merging, with a card saying so', () => {
     const main = new FakeMain({ projects: [project], sessions: [session({ status: 'archived', waitingReason: undefined, mergeRequestState: 'closed', unread: true })] });
     main.publish('transcript', [{ kind: 'merge-request-ended', id: 0, number: 12, url, state: 'closed', archived: true }], { sessionId: 1 });
-    render(
-      <ApiProvider api={main}>
-        <App />
-      </ApiProvider>,
-    );
+    renderApp(main);
     const section = screen.getByRole('button', { name: 'Archived' });
     expect(within(section).getByRole('img', { name: 'Unread' })).toBeTruthy();
     fireEvent.click(section);

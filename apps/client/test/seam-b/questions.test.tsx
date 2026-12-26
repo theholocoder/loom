@@ -2,34 +2,15 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { LoomApi, Project, QuestionField, Session, TranscriptItem } from '../../src/shared/api';
+import type { LoomApi, QuestionField, Session, TranscriptItem } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { promptText, typeIn } from './prompt';
+import { billingApi, finishedSession } from './fixtures';
 
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
-const asking: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Add a button',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'question',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
+const asking: Session = { ...finishedSession, title: 'Add a button', waitingReason: 'question' };
 
 const fields: QuestionField[] = [
   { type: 'select', key: 'q0', title: 'Color', description: 'Which color should the button be?', required: false, options: [{ value: 'red', label: 'Red' }, { value: 'blue', label: 'Blue', description: 'Like the sky' }] },
@@ -41,7 +22,7 @@ const fields: QuestionField[] = [
 const questions: TranscriptItem = { kind: 'question', id: 1, message: 'A few questions', fields, state: 'asked' };
 
 function openSession(items: TranscriptItem[], handlers: ConstructorParameters<typeof FakeMain>[1] = {}, session: Session = asking) {
-  const main = new FakeMain({ projects: [project], sessions: [session] }, handlers);
+  const main = new FakeMain({ projects: [billingApi], sessions: [session] }, handlers);
   main.publish('transcript', [{ kind: 'user', id: 0, text: 'Add a button' }, ...items], { sessionId: 7 });
   const { container } = render(
     <ApiProvider api={main}>
@@ -502,7 +483,7 @@ describe('opening another Session while a question waits', () => {
   });
 
   const openSlowly = () => {
-    const main = new FakeMain({ projects: [project], sessions: [asking, other] });
+    const main = new FakeMain({ projects: [billingApi], sessions: [asking, other] });
     main.publish('transcript', [{ kind: 'user', id: 0, text: 'Add a button' }, questions], { sessionId: 7 });
     const loading: Array<() => void> = [];
     const load = () => act(() => loading.splice(0).forEach((deliver) => deliver()));
@@ -537,7 +518,7 @@ describe('opening another Session while a question waits', () => {
   });
 
   it('gives a question that comes later no part of the message being written', () => {
-    const main = new FakeMain({ projects: [project], sessions: [{ ...asking, waitingReason: 'finished' }, other] });
+    const main = new FakeMain({ projects: [billingApi], sessions: [{ ...asking, waitingReason: 'finished' }, other] });
     render(
       <ApiProvider api={main}>
         <App />

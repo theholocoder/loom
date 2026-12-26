@@ -1,54 +1,20 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { SelectedLineRange } from '@pierre/diffs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { type DiffSummary, type Project, type Session } from '../../src/shared/api';
+import { type DiffSummary, type Session } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { type LayoutSettings, type SessionPanels } from '../../src/shared/panels';
 import { openFromSidebar } from './sidebar';
 import { FakeMain, HIDDEN_PANELS, SHOWN_PANELS } from './fake-main';
+import { billingApi, worktreeSession } from './fixtures';
+import { drawn } from './patch-diff';
 
-type DiffProps = { patch: string; options: { onGutterUtilityClick?: (range: SelectedLineRange) => void } };
-const drawn = vi.hoisted(() => new Map<string, DiffProps>());
-
-vi.mock('@pierre/diffs/react', () => ({
-  PatchDiff: (props: DiffProps & { lineAnnotations?: Array<{ metadata?: string }>; renderAnnotation?: (a: unknown) => React.ReactNode }) => {
-    drawn.set(props.patch, props);
-    return (
-      <div>
-        <pre data-testid="patch-diff">{props.patch}</pre>
-        {props.lineAnnotations?.map((a) => <div key={a.metadata}>{props.renderAnnotation?.(a)}</div>)}
-      </div>
-    );
-  },
-}));
+vi.mock('@pierre/diffs/react', () => import('./patch-diff'));
 
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
-const session: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Fix login',
-  workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/fix-login' },
-  branch: 'loom/fix-login',
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-  diffStat: { files: 1, added: 1, removed: 1 },
-};
+const session: Session = { ...worktreeSession, diffStat: { files: 1, added: 1, removed: 1 } };
 const other: Session = { ...session, id: 8, title: 'Fix billing' };
 const loginTs = 'src/auth/login.ts';
 const summary: DiffSummary = {
@@ -62,7 +28,7 @@ const patch = `diff --git a/${loginTs} b/${loginTs}\n--- a/${loginTs}\n+++ b/${l
 
 function renderApp({ panels = SHOWN_PANELS, layout = DEFAULT_SETTINGS.layout }: { panels?: SessionPanels; layout?: LayoutSettings } = {}) {
   const main = new FakeMain(
-    { projects: [project], sessions: [session, other], settings: { ...DEFAULT_SETTINGS, layout } },
+    { projects: [billingApi], sessions: [session, other], settings: { ...DEFAULT_SETTINGS, layout } },
     { 'sessions.diff': () => summary, 'sessions.diffFile': () => ({ text: patch, truncated: false }) },
   );
   main.publish('panels', panels, { sessionId: session.id });

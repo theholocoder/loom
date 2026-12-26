@@ -42,6 +42,15 @@ const pickMachine = (name: string) => {
   fireEvent.click(screen.getByRole('option', { name }));
 };
 const composer = () => form().getByRole('textbox', { name: /message|prompt|reply/i });
+const pickModel = async (name: string) => {
+  fireEvent.click(form().getByRole('button', { name: /^Agent options/ }));
+  fireEvent.click(await screen.findByRole('option', { name }));
+};
+const promptOnBigThenPickDesk = async () => {
+  await pickModel('big');
+  typeIn(composer(), 'Do it');
+  pickMachine('desk');
+};
 const sendButton = () => form().getByRole<HTMLButtonElement>('button', { name: 'Send' });
 const agentOptions = () => form().getByRole('button', { name: /^Agent options/ }).getAttribute('aria-label');
 const started = async (main: FakeMain) => {
@@ -353,8 +362,7 @@ describe('what the picked machine offers', () => {
     fireEvent.click(screen.getByRole('option', { name: 'Codex' }));
     fireEvent.click(form().getByRole('button', { name: 'Branch from' }));
     fireEvent.click(await screen.findByRole('option', { name: /mine/ }));
-    fireEvent.click(form().getByRole('button', { name: /^Agent options/ }));
-    fireEvent.click(await screen.findByRole('option', { name: 'only-here' }));
+    await pickModel('only-here');
     typeIn(composer(), 'Do it');
     pickMachine('desk');
     const params = await started(main);
@@ -367,10 +375,7 @@ describe('what the picked machine offers', () => {
     let answer: (models: ModelChoice[]) => void = () => {};
     const main = start({}, { 'projects.models': ({ id }) => (id === here.id ? [model('big')] : new Promise((resolve) => (answer = resolve))) });
     startNewSession();
-    fireEvent.click(form().getByRole('button', { name: /^Agent options/ }));
-    fireEvent.click(await screen.findByRole('option', { name: 'big' }));
-    typeIn(composer(), 'Do it');
-    pickMachine('desk');
+    await promptOnBigThenPickDesk();
     expect(sendButton().disabled).toBe(true);
     expect(form().getByText('Checking what desk has…')).toBeTruthy();
     await act(async () => answer([model('big')]));
@@ -382,10 +387,7 @@ describe('what the picked machine offers', () => {
     const onDesk = { ...there, defaultModel: { model: 'small' } };
     const main = start({ projects: [here, onDesk] }, { 'projects.models': ({ id }) => (id === here.id ? [model('big')] : [model('small', { efforts: ['low', 'high'] })]) });
     startNewSession();
-    fireEvent.click(form().getByRole('button', { name: /^Agent options/ }));
-    fireEvent.click(await screen.findByRole('option', { name: 'big' }));
-    typeIn(composer(), 'Do it');
-    pickMachine('desk');
+    await promptOnBigThenPickDesk();
     await waitFor(() => expect(sendButton().disabled).toBe(false));
     fireEvent.click(await screen.findByRole('option', { name: 'high' }));
     expect(await started(main)).toMatchObject({ projectId: there.id, effort: 'high' });
@@ -399,10 +401,7 @@ describe('what the picked machine offers', () => {
       },
     });
     startNewSession();
-    fireEvent.click(form().getByRole('button', { name: /^Agent options/ }));
-    fireEvent.click(await screen.findByRole('option', { name: 'big' }));
-    typeIn(composer(), 'Do it');
-    pickMachine('desk');
+    await promptOnBigThenPickDesk();
     expect(await started(main)).toMatchObject({ projectId: there.id, model: 'big' });
   });
 
@@ -417,10 +416,7 @@ describe('what the picked machine offers', () => {
     startNewSession();
     fireEvent.click(form().getByRole('button', { name: 'Agent' }));
     fireEvent.click(screen.getByRole('option', { name: 'Codex' }));
-    fireEvent.click(form().getByRole('button', { name: /^Agent options/ }));
-    fireEvent.click(await screen.findByRole('option', { name: 'big' }));
-    typeIn(composer(), 'Do it');
-    pickMachine('desk');
+    await promptOnBigThenPickDesk();
     const params = await started(main);
     expect(params).toMatchObject({ projectId: there.id, agent: 'OpenCode' });
     expect(params).not.toHaveProperty('model');
@@ -432,8 +428,7 @@ describe('what the picked machine offers', () => {
     startNewSession();
     fireEvent.click(form().getByRole('button', { name: 'Agent' }));
     fireEvent.click(screen.getByRole('option', { name: 'Codex' }));
-    fireEvent.click(form().getByRole('button', { name: /^Agent options/ }));
-    fireEvent.click(await screen.findByRole('option', { name: 'big' }));
+    await pickModel('big');
     typeIn(composer(), 'Do it');
     act(() => main.publish('environments', onDesk({ agentsOff: ['Codex'] })));
     const params = await started(main);
@@ -448,10 +443,7 @@ describe('what the picked machine offers', () => {
       { 'projects.models': () => [model('big')] },
     );
     startNewSession();
-    fireEvent.click(form().getByRole('button', { name: /^Agent options/ }));
-    fireEvent.click(await screen.findByRole('option', { name: 'big' }));
-    typeIn(composer(), 'Do it');
-    pickMachine('desk');
+    await promptOnBigThenPickDesk();
     expect(await started(main)).toMatchObject({ projectId: there.id, agent: 'OpenCode', model: 'big' });
   });
 
@@ -465,8 +457,7 @@ describe('what the picked machine offers', () => {
     fireEvent.click(screen.getByRole('option', { name: 'Codex' }));
     typeIn(composer(), 'Do it');
     pickMachine('desk');
-    fireEvent.click(form().getByRole('button', { name: /^Agent options/ }));
-    fireEvent.click(await screen.findByRole('option', { name: 'big' }));
+    await pickModel('big');
     pickMachine('This machine');
     expect(await started(main)).toMatchObject({ projectId: here.id, agent: 'OpenCode', model: 'big' });
   });
@@ -475,10 +466,7 @@ describe('what the picked machine offers', () => {
     let answer: (models: ModelChoice[]) => void = () => {};
     const main = start({}, { 'projects.models': ({ id }) => (id === here.id ? [model('big')] : new Promise((resolve) => (answer = resolve))) });
     startNewSession();
-    fireEvent.click(form().getByRole('button', { name: /^Agent options/ }));
-    fireEvent.click(await screen.findByRole('option', { name: 'big' }));
-    typeIn(composer(), 'Do it');
-    pickMachine('desk');
+    await promptOnBigThenPickDesk();
     openFromSidebar('Fix login');
     fireEvent.click(within(screen.getByRole('complementary', { name: 'Inbox' })).getByRole('button', { name: 'New Session draft' }));
     expect(sendButton().disabled).toBe(true);

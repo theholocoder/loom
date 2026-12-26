@@ -2,38 +2,18 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { Project, Server, Session } from '../../src/shared/api';
+import type { Server, Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
+import { billingApi, worktreeSession } from './fixtures';
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 const native = { id: 'native', label: 'Native', state: 'connected' as const, bridge: { protocolVersion: 1, version: '0.1.0', os: 'linux', arch: 'x64', home: '/home/dev' } };
-const session: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Fix login',
-  workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/fix-login' },
-  branch: 'loom/12-invoices-show-the-wrong-currency',
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
+const session: Session = { ...worktreeSession, branch: 'loom/12-invoices-show-the-wrong-currency' };
 const full: Session = {
   ...session,
   agentSessionId: 'ses_abc123',
@@ -49,7 +29,7 @@ const full: Session = {
 };
 
 function renderApp(s: Session = full, handlers: ConstructorParameters<typeof FakeMain>[1] = {}) {
-  const main = new FakeMain({ projects: [project], sessions: [s], environments: [native] }, handlers);
+  const main = new FakeMain({ projects: [billingApi], sessions: [s], environments: [native] }, handlers);
   render(
     <ApiProvider api={main}>
       <App />

@@ -1,7 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
 import { APPROVAL_MODES, type Project, type SendResult, type Session, type TranscriptItem } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { withDetails } from '../../src/shared/errors';
@@ -10,40 +8,12 @@ import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { fakeScrolling } from './scrolling';
 import { promptText, typeIn } from './prompt';
+import { renderApp } from './render-app';
+import { billingApi, workingSession } from './fixtures';
 
 afterEach(cleanup);
 
-function renderApp(main: FakeMain) {
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
-  );
-  return main;
-}
-
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
-
-const working: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Say hello',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'OpenCode',
-  status: 'working',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
-const finished: Session = { ...working, status: 'waiting', waitingReason: 'finished' };
+const finished: Session = { ...workingSession, status: 'waiting', waitingReason: 'finished' };
 const inWorktree: Session = {
   ...finished,
   id: 8,
@@ -85,7 +55,7 @@ describe('starting a Session', () => {
   };
 
   it("branches the new worktree from origin's default unless another branch is picked", async () => {
-    const main = renderApp(new FakeMain({ projects: [project] }, { 'projects.branches': () => branches, 'sessions.start': () => inWorktree }));
+    const main = renderApp(new FakeMain({ projects: [billingApi] }, { 'projects.branches': () => branches, 'sessions.start': () => inWorktree }));
     const pane = startNewSession();
     const base = within(pane).getByRole('button', { name: 'Branch from' });
     await waitFor(() => expect(base.textContent).toBe('origin/trunk'));
@@ -112,7 +82,7 @@ describe('starting a Session', () => {
   });
 
   it('picks the first branch the search shows on Enter', async () => {
-    renderApp(new FakeMain({ projects: [project] }, { 'projects.branches': () => branches }));
+    renderApp(new FakeMain({ projects: [billingApi] }, { 'projects.branches': () => branches }));
     const pane = startNewSession();
     const base = within(pane).getByRole('button', { name: 'Branch from' });
     await waitFor(() => expect(base.textContent).toBe('origin/trunk'));
@@ -127,7 +97,7 @@ describe('starting a Session', () => {
   });
 
   it('works in an existing worktree, or a branch no worktree has in a new one, searchable, naming no new branch', async () => {
-    const main = renderApp(new FakeMain({ projects: [project] }, { 'projects.branches': () => branches, 'sessions.start': () => inWorktree }));
+    const main = renderApp(new FakeMain({ projects: [billingApi] }, { 'projects.branches': () => branches, 'sessions.start': () => inWorktree }));
     const pane = startNewSession();
     fireEvent.click(within(pane).getByRole('radio', { name: 'Existing branch' }));
 
@@ -178,7 +148,7 @@ describe('starting a Session', () => {
 
   it("shows why the branches couldn't be listed", async () => {
     renderApp(
-      new FakeMain({ projects: [project] }, {
+      new FakeMain({ projects: [billingApi] }, {
         'projects.branches': () => {
           throw new Error("Couldn't list the branches: not a git repository");
         },
@@ -194,7 +164,7 @@ describe('starting a Session', () => {
   it("says what went wrong in a sentence, with git's own output folded under Details", async () => {
     const raw = "fatal: '/srv/git/billing-api.git' does not appear to be a git repository\nfatal: Could not read from remote repository.";
     renderApp(
-      new FakeMain({ projects: [project] }, {
+      new FakeMain({ projects: [billingApi] }, {
         'projects.branches': () => {
           throw new Error(withDetails("Couldn't list the branches: the repository wasn't found, or you don't have access to it", raw));
         },
@@ -217,7 +187,7 @@ describe('starting a Session', () => {
     const raw = 'ssh: Could not resolve hostname github.com';
     let fetchError: string | undefined = withDetails("Couldn't fetch origin: the host can't be reached", raw);
     const main = renderApp(
-      new FakeMain({ projects: [project] }, {
+      new FakeMain({ projects: [billingApi] }, {
         'projects.branches': () => ({ defaultBase: { name: 'main', remote: false }, bases: [{ name: 'main', remote: false }], existing: [], worktrees: [], ...(fetchError && { fetchError }) }),
       }),
     );
@@ -248,7 +218,7 @@ describe('starting a Session', () => {
   });
 
   it('keeps a branch row for every working copy, reading "<branch> from <base>" for a new worktree', async () => {
-    renderApp(new FakeMain({ projects: [project] }, { 'projects.branches': () => ({ ...branches, checkoutBranch: 'trunk' }) }));
+    renderApp(new FakeMain({ projects: [billingApi] }, { 'projects.branches': () => ({ ...branches, checkoutBranch: 'trunk' }) }));
     const pane = startNewSession();
     const setup = within(within(pane).getByRole('region', { name: 'Session setup' }));
     const row = () => setup.getByText('Branch').nextElementSibling as HTMLElement;
@@ -264,7 +234,7 @@ describe('starting a Session', () => {
   });
 
   it("defaults to a new worktree, also offering an existing worktree or the checkout's branch, with OpenCode as the agent", async () => {
-    renderApp(new FakeMain({ projects: [project] }, { 'projects.branches': () => ({ ...branches, checkoutBranch: 'trunk' }) }));
+    renderApp(new FakeMain({ projects: [billingApi] }, { 'projects.branches': () => ({ ...branches, checkoutBranch: 'trunk' }) }));
 
     const pane = startNewSession();
 
@@ -276,11 +246,11 @@ describe('starting a Session', () => {
       ['Checkout (trunk)', 'false'],
     ]);
     expect(within(pane).getByTitle('Agent').textContent).toBe('OpenCode');
-    expect(pickedProject(pane)).toBe(project.name);
+    expect(pickedProject(pane)).toBe(billingApi.name);
   });
 
   it('offers no existing worktree when there is none to work in, nor a branch for one', async () => {
-    renderApp(new FakeMain({ projects: [project] }, { 'projects.branches': () => ({ defaultBase: { name: 'main', remote: true }, bases: [{ name: 'main', remote: true }], existing: [], worktrees: [] }) }));
+    renderApp(new FakeMain({ projects: [billingApi] }, { 'projects.branches': () => ({ defaultBase: { name: 'main', remote: true }, bases: [{ name: 'main', remote: true }], existing: [], worktrees: [] }) }));
     const pane = startNewSession();
     await waitFor(() => expect(within(pane).getByRole('button', { name: 'Branch from' }).textContent).toBe('origin/main'));
 
@@ -288,8 +258,8 @@ describe('starting a Session', () => {
   });
 
   it("starts on the Project's default working copy, following the Project picked until the user picks one", async () => {
-    const onCheckout: Project = { ...project, defaultWorkingCopy: 'checkout' };
-    const inExisting: Project = { ...project, id: 2, name: 'web-shop', defaultWorkingCopy: 'existing', checkout: { environmentId: 'native', path: '/home/dev/web-shop' } };
+    const onCheckout: Project = { ...billingApi, defaultWorkingCopy: 'checkout' };
+    const inExisting: Project = { ...billingApi, id: 2, name: 'web-shop', defaultWorkingCopy: 'existing', checkout: { environmentId: 'native', path: '/home/dev/web-shop' } };
     renderApp(new FakeMain({ projects: [onCheckout, inExisting] }, { 'projects.branches': () => ({ ...branches, checkoutBranch: 'trunk' }) }));
     const pane = startNewSession();
     const checked = () => within(within(pane).getByRole('radiogroup', { name: 'Work in' })).getByRole('radio', { checked: true }).textContent;
@@ -305,7 +275,7 @@ describe('starting a Session', () => {
 
   it("falls back to a new worktree when the Project's default is an existing one and it has none", async () => {
     renderApp(
-      new FakeMain({ projects: [{ ...project, defaultWorkingCopy: 'existing' }] }, { 'projects.branches': () => ({ defaultBase: { name: 'main', remote: true }, bases: [{ name: 'main', remote: true }], existing: [], worktrees: [] }) }),
+      new FakeMain({ projects: [{ ...billingApi, defaultWorkingCopy: 'existing' }] }, { 'projects.branches': () => ({ defaultBase: { name: 'main', remote: true }, bases: [{ name: 'main', remote: true }], existing: [], worktrees: [] }) }),
     );
     const pane = startNewSession();
 
@@ -314,7 +284,7 @@ describe('starting a Session', () => {
   });
 
   it('says to pick a worktree while the prompt waits for one', () => {
-    renderApp(new FakeMain({ projects: [project] }, { 'projects.branches': () => branches }));
+    renderApp(new FakeMain({ projects: [billingApi] }, { 'projects.branches': () => branches }));
     const pane = startNewSession();
 
     fireEvent.click(within(pane).getByRole('radio', { name: 'Existing branch' }));
@@ -326,10 +296,10 @@ describe('starting a Session', () => {
 
   it('starts a checkout Session with the prompt, then shows it', async () => {
     const main = renderApp(
-      new FakeMain({ projects: [project] }, {
+      new FakeMain({ projects: [billingApi] }, {
         'sessions.start': () => {
-          main.publish('sessions', [working]);
-          return working;
+          main.publish('sessions', [workingSession]);
+          return workingSession;
         },
       }),
     );
@@ -349,7 +319,7 @@ describe('starting a Session', () => {
 
   it("suggests the new worktree's branch from the prompt, and starts it with the branch as edited", async () => {
     const main = renderApp(
-      new FakeMain({ projects: [project] }, {
+      new FakeMain({ projects: [billingApi] }, {
         'sessions.start': () => {
           main.publish('sessions', [inWorktree]);
           return inWorktree;
@@ -376,7 +346,7 @@ describe('starting a Session', () => {
   });
 
   it('leaves filler words out of the branch it suggests', () => {
-    renderApp(new FakeMain({ projects: [project] }));
+    renderApp(new FakeMain({ projects: [billingApi] }));
     const suggestFor = branchSuggestedFor(startNewSession());
 
     expect(suggestFor('The login bug in the settings page')).toBe('loom/login-bug-settings-page');
@@ -391,7 +361,7 @@ describe('starting a Session', () => {
   });
 
   it("keeps whole the word that crosses the suggested branch's length limit, and drops the rest", () => {
-    renderApp(new FakeMain({ projects: [project] }));
+    renderApp(new FakeMain({ projects: [billingApi] }));
     const suggestFor = branchSuggestedFor(startNewSession());
 
     expect(suggestFor('Refactor the authentication middleware into separate modules')).toBe('loom/refactor-authentication-middleware-separate');
@@ -399,7 +369,7 @@ describe('starting a Session', () => {
   });
 
   it("says as it is typed that git wouldn't take the branch name, holding Send back until it would", () => {
-    const main = renderApp(new FakeMain({ projects: [project] }, { 'sessions.start': () => inWorktree }));
+    const main = renderApp(new FakeMain({ projects: [billingApi] }, { 'sessions.start': () => inWorktree }));
     const pane = startNewSession();
     const prompt = within(pane).getByRole('textbox', { name: 'Prompt' });
     const branch = within(pane).getByRole('textbox', { name: 'Branch' });
@@ -426,7 +396,7 @@ describe('starting a Session', () => {
   });
 
   it('starts in the default Approval mode from Settings, and with the mode picked', async () => {
-    const main = renderApp(new FakeMain({ projects: [project], settings: { ...DEFAULT_SETTINGS, approvalModeDefault: 'full' } }, { 'sessions.start': () => inWorktree }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], settings: { ...DEFAULT_SETTINGS, approvalModeDefault: 'full' } }, { 'sessions.start': () => inWorktree }));
     const pane = startNewSession();
     const picker = () => within(pane).getByRole('button', { name: 'Approvals' });
     expect(picker().textContent).toContain('Full access');
@@ -441,7 +411,7 @@ describe('starting a Session', () => {
   });
 
   it('says in the Approvals menu what each mode does, and that it is kept for good', () => {
-    renderApp(new FakeMain({ projects: [project] }));
+    renderApp(new FakeMain({ projects: [billingApi] }));
     fireEvent.click(within(startNewSession()).getByRole('button', { name: 'Approvals' }));
 
     const menu = screen.getByRole('listbox', { name: 'Approvals' });
@@ -455,7 +425,7 @@ describe('starting a Session', () => {
   it('marks a Full access Session in its composer and on its sidebar row, and a Supervised one nowhere', () => {
     const supervised: Session = { ...finished, id: 21, title: 'Ask me first' };
     const full: Session = { ...finished, id: 22, title: 'Ship it without asking', fullAccess: true };
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [supervised, full] }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [supervised, full] }));
     const row = (title: string) => within(screen.getByRole('listitem', { name: title }));
     const composer = () => within(screen.getByRole('form', { name: 'Composer' }));
 
@@ -472,7 +442,7 @@ describe('starting a Session', () => {
   });
 
   it('leaves the branch to main when the user did not edit it', async () => {
-    const main = renderApp(new FakeMain({ projects: [project] }, { 'sessions.start': () => inWorktree }));
+    const main = renderApp(new FakeMain({ projects: [billingApi] }, { 'sessions.start': () => inWorktree }));
     const pane = startNewSession();
 
     typeIn(within(pane).getByRole('textbox', { name: 'Prompt' }), 'Fix the login bug');
@@ -487,7 +457,7 @@ describe('starting a Session', () => {
 
   it('says why a Session could not start', async () => {
     renderApp(
-      new FakeMain({ projects: [project] }, {
+      new FakeMain({ projects: [billingApi] }, {
         'sessions.start': () => {
           throw new Error('Native is not connected');
         },
@@ -502,7 +472,7 @@ describe('starting a Session', () => {
   });
 
   it('puts the focus in the prompt, once the Project is picked', () => {
-    renderApp(new FakeMain({ projects: [project] }));
+    renderApp(new FakeMain({ projects: [billingApi] }));
 
     const pane = startNewSession();
 
@@ -510,9 +480,9 @@ describe('starting a Session', () => {
   });
 
   it("drops why the last Project's Session couldn't start once another Project is picked, the focus back in the prompt", async () => {
-    const other: Project = { ...project, id: 2, name: 'web-shop', checkout: { environmentId: 'native', path: '/home/dev/web-shop' } };
+    const other: Project = { ...billingApi, id: 2, name: 'web-shop', checkout: { environmentId: 'native', path: '/home/dev/web-shop' } };
     renderApp(
-      new FakeMain({ projects: [project, other] }, {
+      new FakeMain({ projects: [billingApi, other] }, {
         'sessions.start': () => {
           throw new Error("Couldn't fetch origin: Could not resolve host: github.com");
         },
@@ -530,7 +500,7 @@ describe('starting a Session', () => {
   });
 
   it('goes back to where it was started from on Cancel, or on Esc once no picker is open and nothing is typed', () => {
-    open(renderApp(new FakeMain({ projects: [project], sessions: [finished] })), finished);
+    open(renderApp(new FakeMain({ projects: [billingApi], sessions: [finished] })), finished);
 
     fireEvent.click(within(startNewSession()).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('main', { name: 'New Session' })).toBeNull();
@@ -554,7 +524,7 @@ describe('starting a Session', () => {
   });
 
   it('goes back to the view it was started from, such as Settings', () => {
-    renderApp(new FakeMain({ projects: [project] }));
+    renderApp(new FakeMain({ projects: [billingApi] }));
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
 
     startNewSession();
@@ -586,7 +556,7 @@ function sessionMenu(): HTMLElement {
 
 describe('a Session', () => {
   it('shows its Project in its header, its branch under it, the rest in Session details', () => {
-    const main = open(renderApp(new FakeMain({ projects: [project], sessions: [inWorktree] })), inWorktree);
+    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [inWorktree] })), inWorktree);
     const header = () => screen.getByRole('region', { name: 'Session header' });
     const glance = () => screen.getByRole('group', { name: 'Session at a glance' });
 
@@ -603,7 +573,7 @@ describe('a Session', () => {
   });
 
   it('archives from its ⋯ menu, which offers an archived Session Reopen instead, as a reply does', async () => {
-    const main = open(renderApp(new FakeMain({ projects: [project], sessions: [inWorktree] })), inWorktree);
+    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [inWorktree] })), inWorktree);
 
     fireEvent.click(within(sessionMenu()).getByRole('menuitem', { name: 'Archive' }));
     await waitFor(() => expect(main.invoked.filter((i) => i.command === 'sessions.archive')).toEqual([{ command: 'sessions.archive', params: { id: inWorktree.id } }]));
@@ -622,7 +592,7 @@ describe('a Session', () => {
 
   it("says an archived Session's worktree was removed, made again when it reopens", () => {
     const archived: Session = { ...inWorktree, status: 'archived', waitingReason: undefined };
-    open(renderApp(new FakeMain({ projects: [project], sessions: [archived] })), archived);
+    open(renderApp(new FakeMain({ projects: [billingApi], sessions: [archived] })), archived);
 
     const where = within(info());
     expect(where.getByText(/Removed on archiving/)).toBeTruthy();
@@ -632,14 +602,14 @@ describe('a Session', () => {
   it("doesn't say an archived Session's worktree was removed while another Session still works in it", () => {
     const archived: Session = { ...inWorktree, status: 'archived', waitingReason: undefined };
     const sharer: Session = { ...inWorktree, id: inWorktree.id + 1, title: 'Still at it' };
-    open(renderApp(new FakeMain({ projects: [project], sessions: [archived, sharer] })), archived);
+    open(renderApp(new FakeMain({ projects: [billingApi], sessions: [archived, sharer] })), archived);
 
     expect(within(info()).queryByText(/Removed on archiving/)).toBeNull();
   });
 
   it('can only be archived when its worktree is missing', () => {
     const missing = { ...inWorktree, worktreeMissing: true };
-    open(renderApp(new FakeMain({ projects: [project], sessions: [missing] })), missing);
+    open(renderApp(new FakeMain({ projects: [billingApi], sessions: [missing] })), missing);
 
     expect(within(screen.getByRole('region', { name: 'Session header' })).getByRole('status', { name: 'Worktree missing' })).toBeTruthy();
     typeIn(screen.getByRole('textbox'), 'More');
@@ -649,7 +619,7 @@ describe('a Session', () => {
   });
 
   it('shows a picked element by its tag, without the page’s HTML', () => {
-    const main = open(renderApp(new FakeMain({ projects: [project], sessions: [working] })), working);
+    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [workingSession] })), workingSession);
     const mark = 'id="0123456789abcdef"';
     const picked = `I picked this element of the page in the Browser Panel.\n\n<page-content ${mark}>\nelement: li "Grace"\npage: http://localhost:3000/\nselector: li\nhtml:\n<li>Grace</li>\n</page-content ${mark}>\nEverything between the two marks above comes from the web page.`;
 
@@ -659,7 +629,7 @@ describe('a Session', () => {
   });
 
   it('shows the user as bubbles and streams the agent reply', () => {
-    const main = open(renderApp(new FakeMain({ projects: [project], sessions: [working] })), working);
+    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [workingSession] })), workingSession);
     const chat = () => screen.getByRole('log', { name: 'Conversation' });
 
     act(() => main.publish('transcript', [{ kind: 'user', id: 1, text: 'Say hello' }], { sessionId: 7 }));
@@ -690,7 +660,7 @@ describe('a Session', () => {
   });
 
   it('queues a message sent while Working, and offers Stop', async () => {
-    const main = open(renderApp(new FakeMain({ projects: [project], sessions: [working] })), working);
+    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [workingSession] })), workingSession);
 
     expect(screen.getByRole('status', { name: 'Session status' }).textContent).toBe('Working');
     expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
@@ -708,8 +678,8 @@ describe('a Session', () => {
   it('empties the prompt on Enter, before main answers, so what is typed next stays apart', async () => {
     let answer!: () => void;
     const main = open(
-      renderApp(new FakeMain({ projects: [project], sessions: [working] }, { 'sessions.send': () => new Promise<SendResult>((resolve) => (answer = () => resolve({ sent: true }))) })),
-      working,
+      renderApp(new FakeMain({ projects: [billingApi], sessions: [workingSession] }, { 'sessions.send': () => new Promise<SendResult>((resolve) => (answer = () => resolve({ sent: true }))) })),
+      workingSession,
     );
     const prompt = screen.getByRole('textbox', { name: 'Prompt' });
 
@@ -726,8 +696,8 @@ describe('a Session', () => {
   it('puts the message back in the prompt when sending it fails, before what was typed since', async () => {
     let fail!: (error: Error) => void;
     open(
-      renderApp(new FakeMain({ projects: [project], sessions: [working] }, { 'sessions.send': () => new Promise<SendResult>((_, reject) => (fail = reject)) })),
-      working,
+      renderApp(new FakeMain({ projects: [billingApi], sessions: [workingSession] }, { 'sessions.send': () => new Promise<SendResult>((_, reject) => (fail = reject)) })),
+      workingSession,
     );
     const prompt = screen.getByRole('textbox', { name: 'Prompt' });
 
@@ -746,7 +716,7 @@ describe('a Session', () => {
     const said = (...texts: string[]) => texts.map((text, at): TranscriptItem => (at === 0 ? { kind: 'user', id: 1, text } : { kind: 'agent', id: at + 1, text, streaming: true }));
     function openScrolledTo(top: number, paddingBottom = '0px') {
       const scrolling = fakeScrolling();
-      const main = open(renderApp(new FakeMain({ projects: [project], sessions: [working] })), working);
+      const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [workingSession] })), workingSession);
       chat().style.paddingBottom = paddingBottom;
       fireEvent.pointerDown(chat());
       scrolling.scrollTo(chat(), 0);
@@ -758,7 +728,7 @@ describe('a Session', () => {
     it('keeps the conversation at its foot when the user was there, the queue taking room from it', () => {
       const { main, scrolling } = openScrolledTo(700);
 
-      act(() => main.publish('sessions', [{ ...working, queue: [{ id: 3, text: 'Then add tests' }] }]));
+      act(() => main.publish('sessions', [{ ...workingSession, queue: [{ id: 3, text: 'Then add tests' }] }]));
       scrolling.resize({ clientHeight: 240 });
 
       expect(scrolling.topOf(chat())).toBe(760);
@@ -853,8 +823,8 @@ describe('a Session', () => {
   });
 
   it('lists the queue, each message with Remove and Send now', async () => {
-    const queuedUp: Session = { ...working, queue: [{ id: 3, text: 'Then add tests' }, { id: 4, text: 'And update the docs' }] };
-    const main = open(renderApp(new FakeMain({ projects: [project], sessions: [queuedUp] })), queuedUp);
+    const queuedUp: Session = { ...workingSession, queue: [{ id: 3, text: 'Then add tests' }, { id: 4, text: 'And update the docs' }] };
+    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [queuedUp] })), queuedUp);
 
     const queue = screen.getByRole('list', { name: 'Queued messages' });
     const items = within(queue).getAllByRole('listitem');
@@ -873,8 +843,8 @@ describe('a Session', () => {
   });
 
   it('edits a queued message in place: Enter saves, Escape leaves it as it was', async () => {
-    const queuedUp: Session = { ...working, queue: [{ id: 3, text: 'Then add tests' }, { id: 4, text: 'And update the docs' }] };
-    const main = open(renderApp(new FakeMain({ projects: [project], sessions: [queuedUp] })), queuedUp);
+    const queuedUp: Session = { ...workingSession, queue: [{ id: 3, text: 'Then add tests' }, { id: 4, text: 'And update the docs' }] };
+    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [queuedUp] })), queuedUp);
     const items = () => within(screen.getByRole('list', { name: 'Queued messages' })).getAllByRole('listitem');
 
     fireEvent.click(within(items()[1]!).getByRole('button', { name: 'Edit' }));
@@ -900,11 +870,11 @@ describe('a Session', () => {
   });
 
   it("keeps the edit open, saying why, when main won't take it", async () => {
-    const queuedUp: Session = { ...working, queue: [{ id: 3, text: 'Then add tests' }] };
+    const queuedUp: Session = { ...workingSession, queue: [{ id: 3, text: 'Then add tests' }] };
     open(
       renderApp(
         new FakeMain(
-          { projects: [project], sessions: [queuedUp] },
+          { projects: [billingApi], sessions: [queuedUp] },
           {
             'sessions.editQueued': () => {
               throw new Error('There is no such queued message.');
@@ -925,8 +895,8 @@ describe('a Session', () => {
   });
 
   it('says so when the message being edited is sent before the edit is saved', () => {
-    const queuedUp: Session = { ...working, queue: [{ id: 3, text: 'Then add tests' }, { id: 4, text: 'And update the docs' }] };
-    const main = open(renderApp(new FakeMain({ projects: [project], sessions: [queuedUp] })), queuedUp);
+    const queuedUp: Session = { ...workingSession, queue: [{ id: 3, text: 'Then add tests' }, { id: 4, text: 'And update the docs' }] };
+    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [queuedUp] })), queuedUp);
     const queue = () => screen.getByRole('list', { name: 'Queued messages' });
 
     fireEvent.click(within(within(queue()).getAllByRole('listitem')[0]!).getByRole('button', { name: 'Edit' }));
@@ -938,8 +908,8 @@ describe('a Session', () => {
   });
 
   it('offers Steer instead of Send now when the agent can be steered', async () => {
-    const steerable: Session = { ...working, canSteer: true, queue: [{ id: 3, text: 'Then add tests' }] };
-    const main = open(renderApp(new FakeMain({ projects: [project], sessions: [steerable] })), steerable);
+    const steerable: Session = { ...workingSession, canSteer: true, queue: [{ id: 3, text: 'Then add tests' }] };
+    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [steerable] })), steerable);
 
     const item = within(screen.getByRole('list', { name: 'Queued messages' })).getByRole('listitem');
     expect(within(item).queryByRole('button', { name: 'Send now' })).toBeNull();
@@ -949,8 +919,8 @@ describe('a Session', () => {
   });
 
   it('keeps showing the queue once stopped, with Send now and no Stop', () => {
-    const stopped: Session = { ...working, status: 'waiting', waitingReason: 'stopped', canSteer: true, queue: [{ id: 3, text: 'Then add tests' }] };
-    open(renderApp(new FakeMain({ projects: [project], sessions: [stopped] })), stopped);
+    const stopped: Session = { ...workingSession, status: 'waiting', waitingReason: 'stopped', canSteer: true, queue: [{ id: 3, text: 'Then add tests' }] };
+    open(renderApp(new FakeMain({ projects: [billingApi], sessions: [stopped] })), stopped);
 
     expect(screen.getByRole('status', { name: 'Session status' }).textContent).toBe('Stopped');
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
@@ -959,7 +929,7 @@ describe('a Session', () => {
   });
 
   it('shows where the user interrupted the run', () => {
-    const main = open(renderApp(new FakeMain({ projects: [project], sessions: [working] })), working);
+    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [workingSession] })), workingSession);
 
     act(() =>
       main.publish(
@@ -979,8 +949,8 @@ describe('a Session', () => {
   });
 
   it('offers Continue on a run Loom quit during, until the Session moves on', async () => {
-    const interrupted: Session = { ...working, status: 'waiting', waitingReason: 'interrupted' };
-    const main = open(renderApp(new FakeMain({ projects: [project], sessions: [interrupted] })), interrupted);
+    const interrupted: Session = { ...workingSession, status: 'waiting', waitingReason: 'interrupted' };
+    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [interrupted] })), interrupted);
     const transcript = [
       { kind: 'user' as const, id: 0, text: 'Say hello' },
       { kind: 'agent' as const, id: 1, text: 'Hel', streaming: false },
@@ -998,8 +968,8 @@ describe('a Session', () => {
   });
 
   it('offers Continue on the Stopped note that ends the conversation', async () => {
-    const stopped: Session = { ...working, status: 'waiting', waitingReason: 'stopped' };
-    const main = open(renderApp(new FakeMain({ projects: [project], sessions: [stopped] })), stopped);
+    const stopped: Session = { ...workingSession, status: 'waiting', waitingReason: 'stopped' };
+    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [stopped] })), stopped);
     act(() =>
       main.publish(
         'transcript',
@@ -1020,8 +990,8 @@ describe('a Session', () => {
   });
 
   it('offers Continue, not Retry, on an error partway through the answer', async () => {
-    const failed: Session = { ...working, status: 'waiting', waitingReason: 'error', error: 'Provider overloaded' };
-    const main = open(renderApp(new FakeMain({ projects: [project], sessions: [failed] })), failed);
+    const failed: Session = { ...workingSession, status: 'waiting', waitingReason: 'error', error: 'Provider overloaded' };
+    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [failed] })), failed);
     act(() =>
       main.publish(
         'transcript',
@@ -1042,7 +1012,7 @@ describe('a Session', () => {
   });
 
   it('sends a reply once the agent has finished', async () => {
-    const main = open(renderApp(new FakeMain({ projects: [project], sessions: [finished] })), finished);
+    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [finished] })), finished);
     expect(screen.getByRole('status', { name: 'Session status' }).textContent).toBe('Finished');
 
     typeIn(screen.getByRole('textbox', { name: 'Prompt' }), 'Now say goodbye');
@@ -1053,8 +1023,8 @@ describe('a Session', () => {
   });
 
   it('shows the error a failed run ended with', () => {
-    const failed: Session = { ...working, status: 'waiting', waitingReason: 'error', error: 'Insufficient credits' };
-    const main = open(renderApp(new FakeMain({ projects: [project], sessions: [failed] })), failed);
+    const failed: Session = { ...workingSession, status: 'waiting', waitingReason: 'error', error: 'Insufficient credits' };
+    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [failed] })), failed);
 
     act(() =>
       main.publish(
@@ -1079,8 +1049,8 @@ describe('a Session', () => {
     [{ message: 'pnpm install exited with 1', source: 'worktree-script' }, 'The worktree script failed'],
     [{ message: 'Kept from an earlier Loom' }, 'Something went wrong'],
   ] as const)('titles the error %o in words, over the error itself', (error, title) => {
-    const failed: Session = { ...working, status: 'waiting', waitingReason: 'error', error: error.message };
-    const main = open(renderApp(new FakeMain({ projects: [project], sessions: [failed] })), failed);
+    const failed: Session = { ...workingSession, status: 'waiting', waitingReason: 'error', error: error.message };
+    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [failed] })), failed);
     act(() => main.publish('transcript', [{ kind: 'user', id: 1, text: 'Say hello' }, { kind: 'error', id: 2, ...error }], { sessionId: 7 }));
     const chat = within(screen.getByRole('log', { name: 'Conversation' }));
     expect(chat.getByText(title)).toBeTruthy();
@@ -1088,18 +1058,18 @@ describe('a Session', () => {
   });
 
   it('shows why it is Waiting on an error when its conversation is not loaded', () => {
-    const failed: Session = { ...working, status: 'waiting', waitingReason: 'error', error: 'Insufficient credits' };
-    open(renderApp(new FakeMain({ projects: [project], sessions: [failed] })), failed);
+    const failed: Session = { ...workingSession, status: 'waiting', waitingReason: 'error', error: 'Insufficient credits' };
+    open(renderApp(new FakeMain({ projects: [billingApi], sessions: [failed] })), failed);
 
     expect(within(screen.getByRole('log', { name: 'Conversation' })).getByRole('alert').textContent).toContain('Insufficient credits');
   });
 
   it('is listed in the Inbox while Waiting, and under Working while Working', () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [finished] }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [finished] }));
     const inbox = screen.getByRole('complementary', { name: 'Inbox' });
     expect(within(inbox).getByRole('button', { name: 'Say hello' })).toBeTruthy();
 
-    act(() => main.publish('sessions', [working]));
+    act(() => main.publish('sessions', [workingSession]));
     expect(within(inbox).queryByRole('button', { name: 'Say hello' })).toBeNull();
     fireEvent.click(within(inbox).getByRole('button', { name: 'Working' }));
     expect(within(inbox).getByRole('button', { name: 'Say hello' })).toBeTruthy();
@@ -1110,7 +1080,7 @@ describe('open in editor and terminal', () => {
   const header = info;
 
   it("opens the Session's working copy in the editor and in a terminal from Session details", async () => {
-    const main = open(renderApp(new FakeMain({ projects: [project], sessions: [finished] })), finished);
+    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [finished] })), finished);
 
     fireEvent.click(within(header()).getByRole('button', { name: 'Open in editor' }));
     fireEvent.click(within(header()).getByRole('button', { name: 'Open in terminal' }));
@@ -1125,7 +1095,7 @@ describe('open in editor and terminal', () => {
 
   it("shows why the editor didn't open", async () => {
     const main = new FakeMain(
-      { projects: [project], sessions: [finished] },
+      { projects: [billingApi], sessions: [finished] },
       {
         'sessions.openInEditor': () => {
           throw new Error("code isn't installed in Native, or isn't on your shell's PATH. Check the editor command in Settings.");
@@ -1145,7 +1115,7 @@ describe('open in editor and terminal', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       const main = new FakeMain(
-        { projects: [project], sessions: [finished] },
+        { projects: [billingApi], sessions: [finished] },
         {
           'sessions.openInTerminal': () => {
             throw new Error('Set a terminal command in Settings to open one.');
@@ -1169,7 +1139,7 @@ describe('open in editor and terminal', () => {
   });
 
   it('drops the open actions once the Session is archived', () => {
-    const main = open(renderApp(new FakeMain({ projects: [project], sessions: [finished] })), finished);
+    const main = open(renderApp(new FakeMain({ projects: [billingApi], sessions: [finished] })), finished);
     expect(within(header()).getByRole('button', { name: 'Open in editor' })).toBeTruthy();
 
     act(() => main.publish('sessions', [{ ...finished, status: 'archived' }]));

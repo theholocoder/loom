@@ -6,6 +6,7 @@ import type { Project, Session } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
 import { fromTheNewMenu, moreWaysToStart, newSessionButton, pickedProject, pickProject, startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
+import { finishedSession } from './fixtures';
 
 afterEach(cleanup);
 
@@ -31,15 +32,11 @@ function openPicker(list: Project[] = projects, sessions: Session[] = [], main =
 }
 
 const session = (id: number, projectId: number, updatedAt: number): Session => ({
+  ...finishedSession,
   id,
   projectId,
   title: `Session ${id}`,
   workingCopy: { kind: 'checkout', path: '/home/dev' },
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
   updatedAt,
 });
 

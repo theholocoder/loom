@@ -7,8 +7,8 @@ import { settingsPage } from './settings-page';
 
 afterEach(cleanup);
 
-function renderApp(initial: ConstructorParameters<typeof FakeMain>[0] = {}) {
-  const main = new FakeMain(initial);
+function renderApp(initial: ConstructorParameters<typeof FakeMain>[0] = {}, handlers: ConstructorParameters<typeof FakeMain>[1] = {}) {
+  const main = new FakeMain(initial, handlers);
   render(
     <ApiProvider api={main}>
       <App />
@@ -78,12 +78,7 @@ describe('an update installed', () => {
   });
 
   it('says why its release notes cannot be opened', async () => {
-    const main = new FakeMain({ about }, { 'links.open': () => Promise.reject(new Error('no browser')) });
-    render(
-      <ApiProvider api={main}>
-        <App />
-      </ApiProvider>,
-    );
+    renderApp({ about }, { 'links.open': () => Promise.reject(new Error('no browser')) });
     await act(async () => fireEvent.click(whatsNew()));
     expect(screen.getByRole('alert').textContent).toContain('no browser');
   });

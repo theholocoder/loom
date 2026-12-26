@@ -2,10 +2,11 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { Project, Session, TranscriptItem } from '../../src/shared/api';
+import type { Session, TranscriptItem } from '../../src/shared/api';
 import { replyExcerpt } from '../../src/shared/quotes';
 import { FakeMain } from './fake-main';
 import { typeIn } from './prompt';
+import { loom, worktreeSession } from './fixtures';
 
 const NOW = new Date(2026, 10, 11, 10, 42).getTime();
 
@@ -17,26 +18,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const loom: Project = {
-  id: 1,
-  name: 'loom',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/loom' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'theholocoder/loom' },
-};
-
 const fix: Session = {
+  ...worktreeSession,
   id: 1,
   projectId: loom.id,
-  title: 'Fix login',
   workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/s1' },
   branch: 'loom/s1',
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
   createdAt: NOW - 3_600_000,
   updatedAt: NOW - 60_000,
 };

@@ -2,9 +2,10 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { ApprovalState, Project, Session, TranscriptItem } from '../../src/shared/api';
+import type { ApprovalState, Session, TranscriptItem } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
+import { billingApi, workingSession } from './fixtures';
 
 // The library draws in a shadow DOM; these tests stop at the texts Loom hands it.
 vi.mock('@pierre/diffs/react', () => ({
@@ -18,29 +19,10 @@ vi.mock('@pierre/diffs/react', () => ({
 
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
-const working: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Fix the tests',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'OpenCode',
-  status: 'working',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
+const working: Session = { ...workingSession, title: 'Fix the tests' };
 
 function openSession(session: Session = working, handlers: ConstructorParameters<typeof FakeMain>[1] = {}) {
-  const main = new FakeMain({ projects: [project], sessions: [session] }, handlers);
+  const main = new FakeMain({ projects: [billingApi], sessions: [session] }, handlers);
   render(
     <ApiProvider api={main}>
       <App />

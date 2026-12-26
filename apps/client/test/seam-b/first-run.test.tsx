@@ -1,31 +1,14 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
 import type { AgentStatus, EnvironmentStatus, Project } from '../../src/shared/api';
 import { pickedProject } from './new-session';
 import { FakeMain } from './fake-main';
+import { renderApp } from './render-app';
+import { loom as sharedLoom } from './fixtures';
 
 afterEach(cleanup);
 
-function renderApp(main = new FakeMain()) {
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
-  );
-  return main;
-}
-
-const loom: Project = {
-  id: 1,
-  name: 'loom',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/code/loom' },
-  forge: { state: 'no-remote', checking: false },
-};
+const loom: Project = { ...sharedLoom, checkout: { environmentId: 'native', path: '/home/dev/code/loom' }, forge: { state: 'no-remote', checking: false } };
 
 const native = (...agents: AgentStatus[]): EnvironmentStatus => ({
   id: 'native',

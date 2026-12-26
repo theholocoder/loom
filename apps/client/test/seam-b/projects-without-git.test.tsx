@@ -1,11 +1,11 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session, TranscriptItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { typeIn } from './prompt';
 import { openFromSidebar } from './sidebar';
+import { renderApp } from './render-app';
+import { finishedSession } from './fixtures';
 
 afterEach(cleanup);
 
@@ -19,27 +19,7 @@ const withGit: Project = {
   forge: { state: 'no-remote', checking: false },
 };
 const plain: Project = { ...withGit, checkout: { ...withGit.checkout, noGit: true } };
-const session: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Sort the ideas',
-  workingCopy: { kind: 'checkout', path: '/home/dev/notes' },
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
-
-function renderApp(main: FakeMain) {
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
-  );
-  return main;
-}
+const session: Session = { ...finishedSession, title: 'Sort the ideas', workingCopy: { kind: 'checkout', path: '/home/dev/notes' } };
 
 describe('adding a folder without git', () => {
   const adding = (initGit: () => Project = () => withGit) => {

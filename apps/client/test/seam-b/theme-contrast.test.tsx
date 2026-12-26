@@ -10,9 +10,7 @@ import { PROJECT_COLOR_NAMES } from '../../src/shared/projects';
 const css = readFileSync(join(__dirname, '../../src/renderer/styles.css'), 'utf8');
 
 function tokens(theme: string): (name: string) => string {
-  const block = new RegExp(`\\[data-theme="${theme}"\\]\\s*\\{([^}]*)\\}`).exec(css)?.[1];
-  if (block === undefined) throw new Error(`styles.css has no [data-theme="${theme}"] block`);
-  const colours = new Map([...block.matchAll(/--([\w-]+):\s*(#[0-9a-f]{3,8})/gi)].map((m) => [m[1]!, m[2]!]));
+  const colours = allTokens(theme);
   return (name) => {
     const colour = colours.get(name);
     if (colour === undefined) throw new Error(`the ${theme} theme has no --${name} colour`);

@@ -3,42 +3,19 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
-import type { Project, Session } from '../../src/shared/api';
+import type { Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { startNewSession } from './new-session';
+import { projectOnUnknownForge, sessionInCheckout } from './fixtures';
 
 afterEach(cleanup);
 
-const project = (id: number, name: string): Project => ({
-  id,
-  name,
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: `/home/dev/${name}` },
-  forge: { state: 'unknown', checking: false },
-});
-
-const session = (id: number, title: string, change: Partial<Session> = {}): Session => ({
-  id,
-  projectId: 1,
-  title,
-  workingCopy: { kind: 'checkout', path: '/home/dev/loom' },
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1_000 - id,
-  ...change,
-});
-
-const three = [session(1, 'First'), session(2, 'Middle'), session(3, 'Last')];
+const three = [sessionInCheckout(1, 'First'), sessionInCheckout(2, 'Middle'), sessionInCheckout(3, 'Last')];
 
 function renderApp(sessions: Session[], { groupByProject = false, handlers = {} }: { groupByProject?: boolean; handlers?: ConstructorParameters<typeof FakeMain>[1] } = {}): FakeMain {
   const change = (id: number, to: Partial<Session>) => main.publish('sessions', main.value('sessions').map((s) => (s.id === id ? { ...s, ...to } : s)));
   const main: FakeMain = new FakeMain(
-    { projects: [project(1, 'loom'), project(2, 'billing-api')], sessions, settings: { ...DEFAULT_SETTINGS, groupByProject } },
+    { projects: [projectOnUnknownForge(1, 'loom'), projectOnUnknownForge(2, 'billing-api')], sessions, settings: { ...DEFAULT_SETTINGS, groupByProject } },
     {
       'sessions.archive': ({ id }) => {
         const below = main.value('sessions').filter((s) => s.parentId === id);
@@ -87,7 +64,7 @@ describe('archiving the Session shown', () => {
   });
 
   it('leaves the empty view when it was the only one', async () => {
-    renderApp([session(1, 'Only')]);
+    renderApp([sessionInCheckout(1, 'Only')]);
     open('Only');
     pressE();
     expect(await screen.findByText('No Session selected.')).toBeTruthy();
@@ -131,7 +108,7 @@ describe('archiving the Session shown', () => {
   });
 
   it('follows the order shown: blocked Sessions first, Project by Project', async () => {
-    renderApp([session(1, 'Loom done'), session(2, 'Loom asks', { waitingReason: 'error' }), session(3, 'Billing done', { projectId: 2 }), session(4, 'Billing asks', { projectId: 2, waitingReason: 'error' })], { groupByProject: true });
+    renderApp([sessionInCheckout(1, 'Loom done'), sessionInCheckout(2, 'Loom asks', { waitingReason: 'error' }), sessionInCheckout(3, 'Billing done', { projectId: 2 }), sessionInCheckout(4, 'Billing asks', { projectId: 2, waitingReason: 'error' })], { groupByProject: true });
     open('Billing done');
     pressE();
     await toast();
@@ -139,7 +116,7 @@ describe('archiving the Session shown', () => {
   });
 
   it('skips the Nested sessions archived with it', async () => {
-    renderApp([session(1, 'Plan', { updatedAt: 900 }), session(2, 'Nested', { parentId: 1, treeId: 1, updatedAt: 800 }), session(3, 'After', { updatedAt: 700 })]);
+    renderApp([sessionInCheckout(1, 'Plan', { updatedAt: 900 }), sessionInCheckout(2, 'Nested', { parentId: 1, treeId: 1, updatedAt: 800 }), sessionInCheckout(3, 'After', { updatedAt: 700 })]);
     open('Plan');
     pressE();
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Archive' }));
@@ -148,7 +125,7 @@ describe('archiving the Session shown', () => {
   });
 
   it('goes on from a Nested session shown when its Parent session is archived or deleted with it, and Undo leaves the selection', async () => {
-    const tree = [session(1, 'Plan', { updatedAt: 900 }), session(2, 'Nested', { parentId: 1, treeId: 1, updatedAt: 800 }), session(3, 'After', { updatedAt: 700 })];
+    const tree = [sessionInCheckout(1, 'Plan', { updatedAt: 900 }), sessionInCheckout(2, 'Nested', { parentId: 1, treeId: 1, updatedAt: 800 }), sessionInCheckout(3, 'After', { updatedAt: 700 })];
     renderApp(tree);
     open('Nested');
     fireEvent.contextMenu(inbox().getByRole('button', { name: 'Plan' }));
@@ -164,9 +141,9 @@ describe('archiving the Session shown', () => {
     ['Archive', 'Archive', 'sessions.archive', 'archived'],
     ['Delete…', 'Delete', 'sessions.delete', undefined],
   ] as const)('goes on from a Nested session shown that %s took before failing on its Parent session, but not from the Parent session', async (item, confirm, command, status) => {
-    const plan = session(1, 'Plan', { updatedAt: 900 });
-    const nested = session(2, 'Nested', { parentId: 1, treeId: 1, updatedAt: 800 });
-    const after = session(3, 'After', { updatedAt: 700 });
+    const plan = sessionInCheckout(1, 'Plan', { updatedAt: 900 });
+    const nested = sessionInCheckout(2, 'Nested', { parentId: 1, treeId: 1, updatedAt: 800 });
+    const after = sessionInCheckout(3, 'After', { updatedAt: 700 });
     const main: FakeMain = renderApp([plan, nested, after], {
       handlers: {
         [command]: () => {
@@ -196,8 +173,8 @@ describe('archiving the Session shown', () => {
     ['Delete…', 'Delete', 'sessions.delete'],
   ] as const)('stays on a Working Session that %s stopped but could not close, with the error shown', async (item, confirm, command) => {
     const working = { status: 'working', waitingReason: undefined } as const;
-    const busy = session(1, 'Busy', working);
-    const other = session(2, 'Also busy', working);
+    const busy = sessionInCheckout(1, 'Busy', working);
+    const other = sessionInCheckout(2, 'Also busy', working);
     const main: FakeMain = renderApp([busy, other], {
       handlers: {
         'sessions.worktreeServers': () => [{ pid: 7, name: 'vite', ports: [5173] }] as never,
@@ -219,9 +196,9 @@ describe('archiving the Session shown', () => {
   });
 
   it('goes on once the rest of a Session tree, held back partway, is deleted too', async () => {
-    const plan = session(1, 'Plan', { updatedAt: 900 });
-    const nested = session(2, 'Nested', { parentId: 1, treeId: 1, updatedAt: 800 });
-    const after = session(3, 'After', { updatedAt: 700 });
+    const plan = sessionInCheckout(1, 'Plan', { updatedAt: 900 });
+    const nested = sessionInCheckout(2, 'Nested', { parentId: 1, treeId: 1, updatedAt: 800 });
+    const after = sessionInCheckout(3, 'After', { updatedAt: 700 });
     const main: FakeMain = renderApp([plan, nested, after], {
       handlers: {
         'sessions.delete': () => {
@@ -252,7 +229,7 @@ describe('archiving the Session shown', () => {
   });
 
   it('goes to the next Session of its Session tree', async () => {
-    renderApp([session(1, 'Plan', { updatedAt: 700 }), session(2, 'Nested', { parentId: 1, treeId: 1, updatedAt: 900 }), session(3, 'Newer', { updatedAt: 800 })]);
+    renderApp([sessionInCheckout(1, 'Plan', { updatedAt: 700 }), sessionInCheckout(2, 'Nested', { parentId: 1, treeId: 1, updatedAt: 900 }), sessionInCheckout(3, 'Newer', { updatedAt: 800 })]);
     open('Nested');
     pressE();
     await toast();
@@ -296,7 +273,7 @@ describe('snoozing or deleting the Session shown', () => {
 
   it('goes to the next Session of the section it was in', async () => {
     const archived = { status: 'archived', waitingReason: undefined } as const;
-    renderApp([session(1, 'In the Inbox'), session(2, 'Archived one', archived), session(3, 'Archived two', archived)]);
+    renderApp([sessionInCheckout(1, 'In the Inbox'), sessionInCheckout(2, 'Archived one', archived), sessionInCheckout(3, 'Archived two', archived)]);
     fireEvent.click(inbox().getByRole('button', { name: 'Archived' }));
     open('Archived one');
     await remove('Archived one');

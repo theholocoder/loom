@@ -2,12 +2,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { Project, Session, TranscriptItem } from '../../src/shared/api';
+import type { Session, TranscriptItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { promptText, selectIn, typeIn } from './prompt';
-
-const NOW = new Date(2026, 10, 11, 10, 42).getTime();
-const HOUR = 3_600_000;
+import { loom, NOW, HOUR, finishedSession } from './fixtures';
 
 let clipboard: string[];
 let pasted: string;
@@ -36,29 +34,16 @@ afterEach(() => {
   window.getSelection()?.removeAllRanges();
 });
 
-const loom: Project = {
-  id: 1,
-  name: 'loom',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/loom' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'theholocoder/loom' },
-};
-
 let nextId = 1;
 function session(change: Partial<Session> = {}): Session {
   const id = nextId++;
   return {
+    ...finishedSession,
     id,
     projectId: loom.id,
     title: `Session ${id}`,
     workingCopy: { kind: 'worktree', path: `/home/dev/loom/worktrees/s${id}` },
     branch: `loom/s${id}`,
-    agent: 'OpenCode',
-    status: 'waiting',
-    waitingReason: 'finished',
-    unread: false,
     createdAt: NOW - HOUR,
     updatedAt: NOW - 60_000,
     ...change,
@@ -266,7 +251,6 @@ describe("the composer's right-click menu", () => {
     const fix = session({ title: 'Fix login' });
     const main = renderApp([fix]);
     fireEvent.click(within(card('Fix login')).getByRole('button', { name: 'Fix login' }));
-    return main;
   }
 
   it('cuts and copies what is selected in the prompt', async () => {

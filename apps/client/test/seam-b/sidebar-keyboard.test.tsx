@@ -3,45 +3,22 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
-import type { Project, Session } from '../../src/shared/api';
+import type { Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { typeIn } from './prompt';
 import { startNewSession } from './new-session';
+import { projectOnUnknownForge, sessionInCheckout } from './fixtures';
 
 afterEach(cleanup);
-
-const project = (id: number, name: string): Project => ({
-  id,
-  name,
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: `/home/dev/${name}` },
-  forge: { state: 'unknown', checking: false },
-});
-
-const session = (id: number, title: string, change: Partial<Session> = {}): Session => ({
-  id,
-  projectId: 1,
-  title,
-  workingCopy: { kind: 'checkout', path: '/home/dev/loom' },
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1_000 - id,
-  ...change,
-});
 
 const working = { status: 'working', waitingReason: undefined } as const;
 const archived = { status: 'archived', waitingReason: undefined } as const;
 const unsavedWork = { uncommitted: true, unpushedCommits: 0, detached: false };
-const three = [session(1, 'First'), session(2, 'Middle'), session(3, 'Last')];
+const three = [sessionInCheckout(1, 'First'), sessionInCheckout(2, 'Middle'), sessionInCheckout(3, 'Last')];
 
 function renderApp(sessions: Session[], { groupByProject = false, ...handlers }: { groupByProject?: boolean } & ConstructorParameters<typeof FakeMain>[1] = {}) {
   const main: FakeMain = new FakeMain(
-    { projects: [project(1, 'loom'), project(2, 'billing-api')], sessions, settings: { ...DEFAULT_SETTINGS, groupByProject } },
+    { projects: [projectOnUnknownForge(1, 'loom'), projectOnUnknownForge(2, 'billing-api')], sessions, settings: { ...DEFAULT_SETTINGS, groupByProject } },
     {
       'sessions.archive': ({ id }) => {
         change(id, archived);
@@ -87,7 +64,7 @@ async function moveAsChromiumDoes(to: HTMLElement) {
 
 describe('the sidebar lists in the Tab order', () => {
   it('are one stop each, however many Sessions and actions they hold', async () => {
-    renderApp([...three, session(4, 'Reviewed', { mergeRequest: { number: 4, url: 'https://example.com/4' }, mergeRequestState: 'open' }), session(5, 'Later', { snoozedUntil: Date.now() + 1e7 }), session(6, 'Busy', working), session(7, 'Done', archived)]);
+    renderApp([...three, sessionInCheckout(4, 'Reviewed', { mergeRequest: { number: 4, url: 'https://example.com/4' }, mergeRequestState: 'open' }), sessionInCheckout(5, 'Later', { snoozedUntil: Date.now() + 1e7 }), sessionInCheckout(6, 'Busy', working), sessionInCheckout(7, 'Done', archived)]);
     for (const section of ['Pending approval', 'Snoozed', 'Working', 'Archived']) fireEvent.click(button(section));
     await waitFor(() => expect(tabStops()).toEqual([['First'], ['Pending approval'], ['Snoozed'], ['Working'], ['Archived']]));
   });
@@ -104,7 +81,7 @@ describe('the sidebar lists in the Tab order', () => {
   });
 
   it('stop on the first Session until one is focused or shown, also when it came last', async () => {
-    const { publish } = renderApp([session(2, 'Middle')]);
+    const { publish } = renderApp([sessionInCheckout(2, 'Middle')]);
     await publish(three);
     expect(tabStops()[0]).toEqual(['First']);
   });
@@ -131,7 +108,7 @@ describe('Up and Down', () => {
   });
 
   it('go through Project groups and Session trees, over the Sessions of a folded one', async () => {
-    renderApp([session(1, 'Parent', { treeId: 1 }), session(2, 'Child', { treeId: 1, parentId: 1 }), session(3, 'Alone'), session(4, 'Invoices', { projectId: 2 })], { groupByProject: true });
+    renderApp([sessionInCheckout(1, 'Parent', { treeId: 1 }), sessionInCheckout(2, 'Child', { treeId: 1, parentId: 1 }), sessionInCheckout(3, 'Alone'), sessionInCheckout(4, 'Invoices', { projectId: 2 })], { groupByProject: true });
     const group = inbox().getByRole('button', { name: 'billing-api' });
     focus(group);
     expect(walk('ArrowDown', 6)).toEqual(['Invoices', 'loom', expect.stringContaining('Parent'), 'Parent', 'Child', 'Alone']);
@@ -149,7 +126,7 @@ describe('Up and Down', () => {
   });
 
   it('go from a section head into its Sessions', () => {
-    renderApp([session(1, 'Busy', working), session(2, 'Busier', working)]);
+    renderApp([sessionInCheckout(1, 'Busy', working), sessionInCheckout(2, 'Busier', working)]);
     fireEvent.click(button('Working'));
     focus(button('Working'));
     expect(walk('ArrowDown', 3)).toEqual(['Busy', 'Busier', 'Busier']);
@@ -197,7 +174,7 @@ describe('Right, Left and Enter', () => {
   });
 
   it('Right stays on a Session without actions and on a head', () => {
-    renderApp([session(1, 'Busy', working)]);
+    renderApp([sessionInCheckout(1, 'Busy', working)]);
     fireEvent.click(button('Working'));
     focus(button('Working'));
     press('ArrowRight');
@@ -254,7 +231,7 @@ describe('the focus, when its row changes', () => {
   });
 
   it('goes to the next Session, over a Project’s head, when it starts Working', async () => {
-    const { change } = renderApp([session(1, 'Invoices', { projectId: 2 }), session(2, 'Login')], { groupByProject: true });
+    const { change } = renderApp([sessionInCheckout(1, 'Invoices', { projectId: 2 }), sessionInCheckout(2, 'Login')], { groupByProject: true });
     focus(button('Invoices'));
     await change(1, working);
     expect(focused()).toBe('Login');
@@ -277,7 +254,7 @@ describe('the focus, when its row changes', () => {
   });
 
   it('goes from the header of a folded Session tree to the Session it leaves on its own', async () => {
-    const { change } = renderApp([session(1, 'Parent', { treeId: 1 }), session(2, 'Child', { treeId: 1, parentId: 1 }), session(3, 'Alone')]);
+    const { change } = renderApp([sessionInCheckout(1, 'Parent', { treeId: 1 }), sessionInCheckout(2, 'Child', { treeId: 1, parentId: 1 }), sessionInCheckout(3, 'Alone')]);
     const [head] = inbox().getAllByRole('button', { name: /Parent/ });
     fireEvent.click(head!);
     focus(head!);
@@ -297,16 +274,16 @@ describe('the focus, when its row changes', () => {
   });
 
   it('goes to what says the Inbox is empty, then to the first Session that comes', async () => {
-    const { publish } = renderApp([session(1, 'Only')]);
+    const { publish } = renderApp([sessionInCheckout(1, 'Only')]);
     focus(button('Only'));
-    await publish([session(1, 'Only', working)]);
+    await publish([sessionInCheckout(1, 'Only', working)]);
     expect(focused()).toBe('Nothing needs you right now.');
-    await publish([session(1, 'Only', working), session(2, 'New')]);
+    await publish([sessionInCheckout(1, 'Only', working), sessionInCheckout(2, 'New')]);
     expect(focused()).toBe('New');
   });
 
   it('goes to the Inbox when its section goes, empty', async () => {
-    const { change } = renderApp([...three, session(4, 'Busy', working)]);
+    const { change } = renderApp([...three, sessionInCheckout(4, 'Busy', working)]);
     fireEvent.click(button('Working'));
     focus(button('Busy'));
     await change(4, archived);
@@ -388,7 +365,7 @@ describe('E and U in the sidebar', () => {
     ['u', 'one already unread', { unread: true }],
     ['u', 'an archived one', archived],
   ] as [string, string, Partial<Session>][])('%s does nothing on %s, nor on the Session shown', async (key, _, change) => {
-    const { main } = openFirst([session(1, 'First', { pinned: true }), session(2, 'Middle', change)]);
+    const { main } = openFirst([sessionInCheckout(1, 'First', { pinned: true }), sessionInCheckout(2, 'Middle', change)]);
     if (change.status === 'archived') fireEvent.click(button('Archived'));
     focus(button('Middle'));
     await pressed(key);
@@ -400,7 +377,7 @@ describe('E and U in the sidebar', () => {
   });
 
   it.each(['Parent', 'loom', 'Archived', 'New Session draft'])('act on the Session shown from the header or draft “%s”', async (head) => {
-    const { main } = renderApp([session(1, 'First', { pinned: true }), session(2, 'Parent', { treeId: 2 }), session(3, 'Child', { treeId: 2, parentId: 2 })], { groupByProject: true, 'sessions.setUnread': () => true });
+    const { main } = renderApp([sessionInCheckout(1, 'First', { pinned: true }), sessionInCheckout(2, 'Parent', { treeId: 2 }), sessionInCheckout(3, 'Child', { treeId: 2, parentId: 2 })], { groupByProject: true, 'sessions.setUnread': () => true });
     startNewSession();
     typeIn(screen.getByRole('textbox', { name: 'Prompt' }), 'Fix it');
     fireEvent.click(button('First'));
@@ -437,7 +414,7 @@ describe('E and U in the sidebar', () => {
   });
 
   it('keep asking about a Session that changes section meanwhile', async () => {
-    const { change, main } = openFirst([...three, session(4, 'Busy', working)], { 'sessions.archive': () => ({ archived: false, unsavedWork }) });
+    const { change, main } = openFirst([...three, sessionInCheckout(4, 'Busy', working)], { 'sessions.archive': () => ({ archived: false, unsavedWork }) });
     fireEvent.click(button('Working'));
     focus(button('Busy'));
     await pressed('e');
@@ -449,7 +426,7 @@ describe('E and U in the sidebar', () => {
   });
 
   it('give the focus to the row that took its place when it left a section that has others', async () => {
-    const { change } = openFirst([...three, session(4, 'Busy', working), session(5, 'Busier', working), session(6, 'Busiest', working)], { 'sessions.archive': () => ({ archived: false, unsavedWork }) });
+    const { change } = openFirst([...three, sessionInCheckout(4, 'Busy', working), sessionInCheckout(5, 'Busier', working), sessionInCheckout(6, 'Busiest', working)], { 'sessions.archive': () => ({ archived: false, unsavedWork }) });
     fireEvent.click(button('Working'));
     focus(button('Busier'));
     await pressed('e');

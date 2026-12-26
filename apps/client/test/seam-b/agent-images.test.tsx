@@ -5,6 +5,7 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { AgentAttachment, EnvironmentStatus, Project, Session, TranscriptItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
+import { finishedSession } from './fixtures';
 
 afterEach(cleanup);
 
@@ -18,18 +19,7 @@ const project: Project = {
   forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/web-app' },
 };
 
-const session: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Restyle the home page',
-  workingCopy: { kind: 'checkout', path: '/home/dev/web-app' },
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
+const session: Session = { ...finishedSession, title: 'Restyle the home page', workingCopy: { kind: 'checkout', path: '/home/dev/web-app' } };
 
 const environment = (state: EnvironmentStatus['state']): EnvironmentStatus => ({ id: 'native', label: 'This machine', state });
 

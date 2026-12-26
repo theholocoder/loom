@@ -1,10 +1,11 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { Project, Session, TranscriptItem } from '../../src/shared/api';
+import type { Session, TranscriptItem } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
+import { billingApi, finishedSession } from './fixtures';
 
 afterEach(cleanup);
 
@@ -17,30 +18,10 @@ beforeEach(() => {
   });
 });
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
-const finished: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Explain the tests',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
+const finished: Session = { ...finishedSession, title: 'Explain the tests' };
 
 function openSession(session: Session = finished) {
-  const main = new FakeMain({ projects: [project], sessions: [session] });
+  const main = new FakeMain({ projects: [billingApi], sessions: [session] });
   render(
     <ApiProvider api={main}>
       <App />

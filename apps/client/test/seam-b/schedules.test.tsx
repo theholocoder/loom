@@ -2,23 +2,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { EnvironmentStatus, Project, Session } from '../../src/shared/api';
+import type { EnvironmentStatus, Session } from '../../src/shared/api';
 import type { Schedule } from '../../src/shared/schedules';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { FakeMain } from './fake-main';
 import { promptText } from './prompt';
+import { billingApi, finishedSession } from './fixtures';
 
 afterEach(cleanup);
-
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 
 const environment: EnvironmentStatus = { id: 'native', label: 'Native', state: 'connected', agents: [{ name: 'OpenCode', state: 'ready' }] as EnvironmentStatus['agents'] };
 
@@ -40,21 +31,9 @@ const summary: Schedule = {
   nextRunAt: tomorrow.getTime(),
 };
 
-const run: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Daily summary, Dec 22',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  scheduleId: 3,
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
+const run: Session = { ...finishedSession, title: 'Daily summary, Dec 22', scheduleId: 3 };
 
-function openSchedules({ schedules = [summary], sessions = [] as Session[], projects = [project] } = {}, handlers: ConstructorParameters<typeof FakeMain>[1] = {}) {
+function openSchedules({ schedules = [summary], sessions = [] as Session[], projects = [billingApi] } = {}, handlers: ConstructorParameters<typeof FakeMain>[1] = {}) {
   const main = new FakeMain({ environments: [environment], projects, sessions, schedules, settings: { ...DEFAULT_SETTINGS, hourCycle: '24h' } }, handlers);
   render(
     <ApiProvider api={main}>
@@ -141,7 +120,7 @@ describe('the Schedules screen', () => {
 
 describe('the Schedule form', () => {
   it("makes a Schedule on the Project's defaults", async () => {
-    const { main, page } = openSchedules({ schedules: [], projects: [{ ...project, defaultWorkingCopy: 'checkout', defaultModel: { model: 'anthropic/sonnet', effort: 'high' } }] });
+    const { main, page } = openSchedules({ schedules: [], projects: [{ ...billingApi, defaultWorkingCopy: 'checkout', defaultModel: { model: 'anthropic/sonnet', effort: 'high' } }] });
 
     fireEvent.click(page.getByRole('button', { name: 'New Schedule' }));
     fireEvent.change(page.getByLabelText('Name'), { target: { value: 'Daily summary' } });
@@ -179,7 +158,7 @@ describe('the Schedule form', () => {
   });
 
   it("works in the folder of a Project without git", () => {
-    const { page } = openSchedules({ schedules: [], projects: [{ ...project, checkout: { ...project.checkout, noGit: true } }] });
+    const { page } = openSchedules({ schedules: [], projects: [{ ...billingApi, checkout: { ...billingApi.checkout, noGit: true } }] });
 
     fireEvent.click(page.getByRole('button', { name: 'New Schedule' }));
 
@@ -189,7 +168,7 @@ describe('the Schedule form', () => {
 
 describe('a Session a Schedule started', () => {
   const openRun = (session: Session, handlers: ConstructorParameters<typeof FakeMain>[1] = {}) => {
-    const main = new FakeMain({ environments: [environment], projects: [project], sessions: [session], schedules: [summary], settings: { ...DEFAULT_SETTINGS, lastSession: session.id } }, handlers);
+    const main = new FakeMain({ environments: [environment], projects: [billingApi], sessions: [session], schedules: [summary], settings: { ...DEFAULT_SETTINGS, lastSession: session.id } }, handlers);
     render(
       <ApiProvider api={main}>
         <App />
@@ -236,7 +215,7 @@ describe('a Session a Schedule started', () => {
 
 describe('removing a Project that has Schedules', () => {
   it('says how many are deleted', () => {
-    const main = new FakeMain({ environments: [environment], projects: [project], schedules: [summary, { ...summary, id: 4 }], settings: DEFAULT_SETTINGS });
+    const main = new FakeMain({ environments: [environment], projects: [billingApi], schedules: [summary, { ...summary, id: 4 }], settings: DEFAULT_SETTINGS });
     render(
       <ApiProvider api={main}>
         <App />

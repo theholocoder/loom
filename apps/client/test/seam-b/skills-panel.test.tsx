@@ -6,31 +6,12 @@ import type { AgentCommand, Project, Session, Subagent, TranscriptItem } from '.
 import { FakeMain } from './fake-main';
 import { recordScrollsIntoView } from './scrolling';
 import { openFromSidebar } from './sidebar';
+import { billingApi, worktreeSession } from './fixtures';
 
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'Claude Code',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
-const session: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Fix login',
-  workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/fix-login' },
-  branch: 'loom/fix-login',
-  agent: 'Claude Code',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
+const project: Project = { ...billingApi, defaultAgent: 'Claude Code' };
+const session: Session = { ...worktreeSession, agent: 'Claude Code' };
 const commands: AgentCommand[] = [
   { kind: 'skill', name: 'code-review', description: 'Review the branch.' },
   { kind: 'skill', name: 'tdd', description: 'Test-driven development.' },

@@ -1,30 +1,12 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
 import type { ConversationMatch, Project, Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
+import { renderApp } from './render-app';
+import { billingApi, finishedSession } from './fixtures';
 
 afterEach(cleanup);
 
-function renderApp(main = new FakeMain()) {
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
-  );
-  return main;
-}
-
-const billing: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 const web: Project = {
   id: 2,
   name: 'web-app',
@@ -37,16 +19,10 @@ const web: Project = {
 
 function session(id: number, fields: Partial<Session>): Session {
   return {
+    ...finishedSession,
     id,
-    projectId: 1,
     title: `Session ${id}`,
     workingCopy: { kind: 'worktree', path: `/home/dev/loom/worktrees/s${id}` },
-    agent: 'OpenCode',
-    status: 'waiting',
-    waitingReason: 'finished',
-    unread: false,
-    createdAt: 1,
-    updatedAt: 1,
     ...fields,
   };
 }
@@ -105,7 +81,7 @@ describe('palette actions', () => {
   });
 
   it('adds the open Session’s actions, next Waiting and starting from an issue when they apply', () => {
-    renderApp(new FakeMain({ projects: [billing, web], sessions: [session(1, { title: 'Fix login' }), session(2, { title: 'Other' })] }));
+    renderApp(new FakeMain({ projects: [billingApi, web], sessions: [session(1, { title: 'Fix login' }), session(2, { title: 'Other' })] }));
     fireEvent.click(screen.getByRole('button', { name: 'Fix login' }));
     ctrlK();
 
@@ -189,7 +165,7 @@ describe('running palette actions', () => {
   it('goes to the next Waiting Session in Inbox order, wrapping round', () => {
     renderApp(
       new FakeMain({
-        projects: [billing, web],
+        projects: [billingApi, web],
         sessions: [
           session(1, { title: 'Web older', projectId: 2, updatedAt: 1 }),
           session(2, { title: 'Billing', projectId: 1, updatedAt: 5 }),
@@ -211,7 +187,7 @@ describe('running palette actions', () => {
 
   it('archives the open Session, warning first about unsaved work', async () => {
     const main = renderApp(
-      new FakeMain({ projects: [billing], sessions: [session(1, { title: 'Fix login' })] }, {
+      new FakeMain({ projects: [billingApi], sessions: [session(1, { title: 'Fix login' })] }, {
         'sessions.archive': ({ discard }) => (discard ? { archived: true } : { archived: false, unsavedWork: { uncommitted: true, unpushedCommits: 0, detached: false } }),
       }),
     );
@@ -224,7 +200,7 @@ describe('running palette actions', () => {
   });
 
   it('reopens the open archived Session, unless its Project was removed', async () => {
-    const main = renderApp(new FakeMain({ projects: [billing], sessions: [session(1, { title: 'Done', status: 'archived', waitingReason: undefined })] }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [session(1, { title: 'Done', status: 'archived', waitingReason: undefined })] }));
     fireEvent.click(screen.getByRole('button', { name: 'Archived' }));
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
 
@@ -235,7 +211,7 @@ describe('running palette actions', () => {
   });
 
   it('offers no editor nor terminal for a Session whose worktree is missing, but Archive', () => {
-    const main = renderApp(new FakeMain({ projects: [billing], sessions: [session(1, { title: 'Gone', worktreeMissing: true })] }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [session(1, { title: 'Gone', worktreeMissing: true })] }));
     fireEvent.click(screen.getByRole('button', { name: 'Gone' }));
     ctrlK();
     expect(actionNames()).not.toContain('Open in editor');
@@ -248,7 +224,7 @@ describe('running palette actions', () => {
 
   it('shows in a toast why an action on the Session failed', async () => {
     renderApp(
-      new FakeMain({ projects: [billing], sessions: [session(1, { title: 'Fix login' })] }, {
+      new FakeMain({ projects: [billingApi], sessions: [session(1, { title: 'Fix login' })] }, {
         'sessions.requestMergeRequest': () => {
           throw new Error('The agent is not running');
         },
@@ -262,7 +238,7 @@ describe('running palette actions', () => {
 
   it('shows the linked Merge request instead of asking for one, Ctrl+Shift+M hiding it again, and opens it on the Forge', async () => {
     const url = 'https://github.com/acme/billing-api/pull/12';
-    const main = renderApp(new FakeMain({ projects: [billing], sessions: [session(1, { title: 'Fix login', mergeRequest: { number: 12, url } })] }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [session(1, { title: 'Fix login', mergeRequest: { number: 12, url } })] }));
     fireEvent.click(screen.getByRole('button', { name: 'Fix login' }));
 
     ctrlK();
@@ -280,7 +256,7 @@ describe('running palette actions', () => {
   });
 
   it('starts from an issue: picks among the Projects on a Forge, then opens the issue list', async () => {
-    renderApp(new FakeMain({ projects: [billing, web] }, { 'projects.issues': () => [{ number: 31, title: 'Fix the login bug', body: '', url: 'u' }] }));
+    renderApp(new FakeMain({ projects: [billingApi, web] }, { 'projects.issues': () => [{ number: 31, title: 'Fix the login bug', body: '', url: 'u' }] }));
 
     runAction('New Session from an issue…');
     const picker = screen.getByRole('dialog', { name: 'Pick a Project' });
@@ -309,7 +285,7 @@ describe('running palette actions', () => {
 });
 
 describe('shortcuts', () => {
-  const twoWaiting = () => new FakeMain({ projects: [billing], sessions: [session(1, { title: 'First', updatedAt: 9 }), session(2, { title: 'Second', updatedAt: 1 })] });
+  const twoWaiting = () => new FakeMain({ projects: [billingApi], sessions: [session(1, { title: 'First', updatedAt: 9 }), session(2, { title: 'Second', updatedAt: 1 })] });
 
   it('j goes to the next Waiting Session, d toggles the diff, e archives', async () => {
     const main = renderApp(twoWaiting());
@@ -399,7 +375,7 @@ describe('Session search', () => {
     session(4, { title: 'Login copy', projectId: 2, unread: true, updatedAt: 1 }),
   ];
   const open = () => {
-    renderApp(new FakeMain({ projects: [billing, web], sessions }));
+    renderApp(new FakeMain({ projects: [billingApi, web], sessions }));
     ctrlK();
   };
 
@@ -509,7 +485,7 @@ describe('searching conversations', () => {
     session(3, { title: 'Old export', status: 'archived', waitingReason: undefined, updatedAt: 9 }),
   ];
   const open = (search: (words: string[]) => ConversationMatch[]) => {
-    const main = renderApp(new FakeMain({ projects: [billing], sessions }, { 'sessions.searchConversations': ({ words }) => search(words) }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions }, { 'sessions.searchConversations': ({ words }) => search(words) }));
     ctrlK();
     return main;
   };
@@ -574,7 +550,7 @@ describe('snoozed Sessions in the palette', () => {
   const sessions = [session(1, { title: 'Fix login', updatedAt: 3 }), session(2, { title: 'Later', snoozedUntil: later, updatedAt: 5 })];
 
   it('finds them with is:snoozed, whose chip toggles it', () => {
-    renderApp(new FakeMain({ projects: [billing], sessions }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions }));
     ctrlK();
     type('is:snoozed');
     expect(sessionNames()).toEqual(['Later']);
@@ -584,7 +560,7 @@ describe('snoozed Sessions in the palette', () => {
   });
 
   it('snoozes the open Session from the palette, and wakes a snoozed one', async () => {
-    const main = renderApp(new FakeMain({ projects: [billing], sessions }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions }));
     fireEvent.click(screen.getByRole('button', { name: 'Fix login' }));
 
     runAction('Snooze this Session…');
@@ -602,7 +578,7 @@ describe('snoozed Sessions in the palette', () => {
   });
 
   it('offers no Snooze for a Working Session, but Rename', () => {
-    renderApp(new FakeMain({ projects: [billing], sessions: [session(1, { title: 'Busy', status: 'working', waitingReason: undefined })] }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions: [session(1, { title: 'Busy', status: 'working', waitingReason: undefined })] }));
     fireEvent.click(screen.getByRole('button', { name: 'Working' }));
     fireEvent.click(screen.getByRole('button', { name: 'Busy' }));
     ctrlK();
@@ -613,7 +589,7 @@ describe('snoozed Sessions in the palette', () => {
 
 describe('renaming from the palette', () => {
   it('renames the open Session', async () => {
-    const main = renderApp(new FakeMain({ projects: [billing], sessions: [session(1, { title: 'Fix login' })] }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [session(1, { title: 'Fix login' })] }));
     fireEvent.click(screen.getByRole('button', { name: 'Fix login' }));
 
     runAction('Rename this Session…');
@@ -648,7 +624,7 @@ describe('more shortcuts', () => {
   const ctrl = (key: string, more: { shiftKey?: boolean; code?: string } = {}, target: Element = document.body) => fireEvent.keyDown(target, { key, ctrlKey: true, ...more });
   const three = () =>
     new FakeMain({
-      projects: [billing],
+      projects: [billingApi],
       sessions: [session(1, { title: 'First', updatedAt: 9 }), session(2, { title: 'Second', updatedAt: 5 }), session(3, { title: 'Third', updatedAt: 1 })],
     });
 
@@ -703,7 +679,7 @@ describe('more shortcuts', () => {
   });
 
   it('Ctrl+Shift+Enter retries a prompt that failed, and is only offered then', async () => {
-    const main = new FakeMain({ projects: [billing], sessions: [session(1, { title: 'Broke', waitingReason: 'error', error: 'boom' })] });
+    const main = new FakeMain({ projects: [billingApi], sessions: [session(1, { title: 'Broke', waitingReason: 'error', error: 'boom' })] });
     renderApp(main);
     act(() =>
       main.publish(

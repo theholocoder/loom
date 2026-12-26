@@ -2,41 +2,27 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { type Project, type Session } from '../../src/shared/api';
+import { type Session } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import type { KeybindingSettings } from '../../src/shared/shortcuts';
 import { settingsPage } from './settings-page';
 import { FakeMain } from './fake-main';
+import { billingApi, finishedSession } from './fixtures';
 
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
-
 function session(id: number): Session {
   return {
+    ...finishedSession,
     id,
-    projectId: 1,
     title: `Session ${id}`,
     workingCopy: { kind: 'worktree', path: `/home/dev/loom/worktrees/s${id}` },
-    agent: 'OpenCode',
-    status: 'waiting',
-    waitingReason: 'finished',
-    unread: false,
-    createdAt: 1,
     updatedAt: 10 - id,
   };
 }
 
 function renderApp(keybindings?: KeybindingSettings) {
-  const main = new FakeMain({ projects: [project], sessions: [session(1), session(2)], ...(keybindings ? { settings: { ...DEFAULT_SETTINGS, keybindings } } : {}) });
+  const main = new FakeMain({ projects: [billingApi], sessions: [session(1), session(2)], ...(keybindings ? { settings: { ...DEFAULT_SETTINGS, keybindings } } : {}) });
   render(
     <ApiProvider api={main}>
       <App />

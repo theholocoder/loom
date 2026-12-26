@@ -1,20 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
 import type { DatabaseStatus } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
+import { renderApp } from './render-app';
 
 afterEach(cleanup);
-
-function renderApp(main: FakeMain) {
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
-  );
-  return main;
-}
 
 const damaged: DatabaseStatus = {
   state: 'damaged',

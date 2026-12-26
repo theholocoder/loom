@@ -1,57 +1,23 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { SelectedLineRange } from '@pierre/diffs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { MergeRequestDetails, MergeRequestDiff, Project, Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
+import { billingApi, worktreeSession } from './fixtures';
+import { drawn } from './patch-diff';
 
-type DiffProps = { patch: string; options: { onGutterUtilityClick?: (range: SelectedLineRange) => void } };
-const drawn = vi.hoisted(() => new Map<string, DiffProps>());
-
-vi.mock('@pierre/diffs/react', () => ({
-  PatchDiff: (props: DiffProps & { lineAnnotations?: Array<{ metadata?: string }>; renderAnnotation?: (a: unknown) => React.ReactNode }) => {
-    drawn.set(props.patch, props);
-    return (
-      <div>
-        <pre data-testid="patch-diff">{props.patch}</pre>
-        {props.lineAnnotations?.map((a) => <div key={a.metadata}>{props.renderAnnotation?.(a)}</div>)}
-      </div>
-    );
-  },
-}));
+vi.mock('@pierre/diffs/react', () => import('./patch-diff'));
 
 afterEach(() => {
   cleanup();
   drawn.clear();
 });
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', host: 'github.com', repository: 'acme/billing-api' },
-};
+const project: Project = { ...billingApi, forge: { state: 'available', checking: false, kind: 'github', host: 'github.com', repository: 'acme/billing-api' } };
 const url = 'https://github.com/acme/billing-api/pull/40';
-const session: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Fix login',
-  workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/fix-login' },
-  branch: 'loom/fix-login',
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-  mergeRequest: { number: 40, url },
-  mergeRequestState: 'open',
-};
+const session: Session = { ...worktreeSession, mergeRequest: { number: 40, url }, mergeRequestState: 'open' };
 
 const details: MergeRequestDetails = {
   number: 40,
