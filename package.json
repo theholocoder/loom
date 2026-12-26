@@ -11,7 +11,7 @@
     "typecheck": "pnpm --filter @loom/client typecheck",
     "test": "pnpm bridge:test && pnpm bridge:build && pnpm --filter @loom/client test",
     "test:e2e": "pnpm bridge:build && pnpm --filter @loom/client test:e2e",
-    "lint": "eslint && stylelint --allow-empty-input \"apps/client/src/**/*.css\""
+    "lint": "eslint --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content && stylelint --allow-empty-input \"apps/client/src/**/*.css\""
   },
   "devDependencies": {
     "eslint": "^10.17.0",
