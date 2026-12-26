@@ -88,7 +88,7 @@ The Release workflow uploads the source maps of each build to Sentry and leaves 
 
 ### Agent logs
 
-Each agent adapter process Loom starts (`claude-agent-acp`, `opencode acp`) writes its stderr to its own file, which also names the agent, the Environment, the command, the working copy, the agent's session id and how the process ended (`apps/client/src/main/agents/agent-logs.ts`). The bridge sends the stderr as it comes, in `channel.stderr` events, so the files are on the machine running Loom, whichever Environment the agent runs in. On Linux they are in `$XDG_STATE_HOME/loom/logs/agents/` (`~/.local/state/loom/logs/agents/` by default), elsewhere in an `agents` folder of Electron's logs path. When Loom starts, it deletes the ones older than 14 days and all but the newest 200; it keeps at most 5 MiB of stderr in each. When an agent can't start a session, the error names its log.
+Each agent adapter process Loom starts (`claude-agent-acp`, `opencode acp`) writes its stderr to its own file, which also names the agent, the Environment, the command, the working copy, the agent's session id and how the process ended (`apps/client/src/main/agents/agent-logs.ts`). The bridge sends the stderr as it comes, in `channel.stderr` events, so the files are on the machine running Loom, whichever Environment the agent runs in. On Linux they are in `$XDG_STATE_HOME/loom/logs/agents/` (`~/.local/state/loom/logs/agents/` by default), elsewhere in an `agents` folder of Electron's logs path. When Loom starts, it deletes the ones older than 14 days and all but the newest 200; it keeps at most 5 MiB of stderr in each. When an agent can't start a session, the error names its log, if the file could be created.
 
 ### Third-party licenses
 

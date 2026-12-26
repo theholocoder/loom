@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useEffect, useId, useState } from 'react';
 
 const THREADS = [
   { line: 'M6 4V20', shown: 'M6 4V9.8M6 16.2V20' },
@@ -7,10 +7,25 @@ const THREADS = [
   { line: 'M9.2 18H20', shown: 'M9.2 18H20' },
 ];
 
+function useWindowFocused(): boolean {
+  const [focused, setFocused] = useState(() => document.hasFocus());
+  useEffect(() => {
+    const update = (event: FocusEvent) => setFocused(event.type === 'focus');
+    window.addEventListener('focus', update);
+    window.addEventListener('blur', update);
+    return () => {
+      window.removeEventListener('focus', update);
+      window.removeEventListener('blur', update);
+    };
+  }, []);
+  return focused;
+}
+
 export function Logo({ working = false }: { working?: boolean }) {
   const id = useId();
+  const focused = useWindowFocused();
   return (
-    <svg className={`logo${working ? ' working' : ''}`} viewBox="0 0 24 24" aria-hidden="true">
+    <svg className={`logo${working ? ' working' : ''}${focused ? '' : ' resting'}`} viewBox="0 0 24 24" aria-hidden="true">
       {THREADS.map((thread, i) => (
         <path key={i} className={thread.accent ? 'logo-thread accent' : 'logo-thread'} d={thread.shown} />
       ))}

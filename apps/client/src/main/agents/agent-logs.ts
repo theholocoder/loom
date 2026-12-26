@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { createWriteStream, mkdirSync, type WriteStream } from 'node:fs';
+import { createWriteStream, mkdirSync, openSync, type WriteStream } from 'node:fs';
 import { readdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Clock } from '../clock';
@@ -23,28 +23,31 @@ export interface AgentLaunch {
   workingCopy: string;
 }
 
-export class AgentLogs {
-  private readonly dirReady: boolean;
+function openToAppend(path: string): number | undefined {
+  try {
+    return openSync(path, 'a');
+  } catch {
+    return undefined;
+  }
+}
 
+export class AgentLogs {
   constructor(
     private readonly dir: string,
     private readonly clock: Clock,
   ) {
-    this.dirReady = (() => {
-      try {
-        mkdirSync(dir, { recursive: true });
-        return true;
-      } catch {
-        return false;
-      }
-    })();
+    try {
+      mkdirSync(dir, { recursive: true });
+    } catch {}
   }
 
-  open({ agent, environment, command, args, workingCopy }: AgentLaunch): AgentLog {
+  open({ agent, environment, command, args, workingCopy }: AgentLaunch): AgentLog | undefined {
     const stamp = new Date(this.clock.now()).toISOString().replaceAll(':', '-');
     const path = join(this.dir, `${stamp}-${agent.toLowerCase().replaceAll(/[^a-z0-9]+/g, '-')}-${randomBytes(3).toString('hex')}.log`);
-    let stream: WriteStream | undefined = this.dirReady ? createWriteStream(path, { flags: 'a' }) : undefined;
-    stream?.on('error', () => (stream = undefined));
+    const fd = openToAppend(path);
+    if (fd === undefined) return undefined;
+    let stream: WriteStream | undefined = createWriteStream(path, { fd });
+    stream.on('error', () => (stream = undefined));
     let stderrBytes = 0;
     const note = (line: string) => stream?.write(`loom: ${line}\n`);
     note(`${agent} in ${environment}`);
