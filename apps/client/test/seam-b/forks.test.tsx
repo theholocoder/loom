@@ -2,22 +2,13 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { Branches, EnvironmentStatus, Project, Session, TranscriptItem } from '../../src/shared/api';
+import type { Branches, EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { startNewSession } from './new-session';
 import { promptText, typeIn } from './prompt';
+import { loom, worktreeSession } from './fixtures';
 
 afterEach(cleanup);
-
-const loom: Project = {
-  id: 1,
-  name: 'loom',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/loom' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'theholocoder/loom' },
-};
 
 const native: EnvironmentStatus = { id: 'native', label: 'Native', state: 'connected', agents: [{ name: 'OpenCode', state: 'ready', checking: false }, { name: 'Claude Code', state: 'ready', checking: false }] } as EnvironmentStatus;
 
@@ -25,19 +16,14 @@ const WORKTREE = { path: '/home/dev/loom/worktrees/s1', branch: 'loom/s1' };
 const issue = { number: 7, url: 'https://github.com/theholocoder/loom/issues/7' };
 
 const source: Session = {
+  ...worktreeSession,
   id: 1,
   projectId: loom.id,
-  title: 'Fix login',
   workingCopy: { kind: 'worktree', path: WORKTREE.path },
   branch: WORKTREE.branch,
   issue,
   agent: 'Claude Code',
   model: 'haiku',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
 };
 
 const notes = { name: 'notes.txt', mimeType: 'text/plain', size: 9, hash: 'a'.repeat(64) };

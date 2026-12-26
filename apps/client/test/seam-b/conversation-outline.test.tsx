@@ -2,12 +2,13 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import { type Project, type Session, type TranscriptItem } from '../../src/shared/api';
+import { type TranscriptItem } from '../../src/shared/api';
 import { replyPrompt } from '../../src/shared/quotes';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
 import { fakeScrolling, recordScrollsIntoView, type FakeScrolling } from './scrolling';
+import { billingApi, finishedSession, conversationOf } from './fixtures';
 
 let scrolled: Element[] = [];
 beforeEach(() => {
@@ -15,45 +16,15 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
-const session: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Fix the timeout',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
-
-function conversationOf(turns: number): TranscriptItem[] {
-  return Array.from({ length: turns }, (_, n): TranscriptItem[] => [
-    { kind: 'user', id: 2 * n, text: `Question ${n}` },
-    { kind: 'agent', id: 2 * n + 1, text: `Answer ${n}`, streaming: false },
-  ]).flat();
-}
-
 function openSession(transcript: TranscriptItem[]) {
-  const main = new FakeMain({ projects: [project], sessions: [session], settings: DEFAULT_SETTINGS });
-  main.publish('transcript', transcript, { sessionId: session.id });
+  const main = new FakeMain({ projects: [billingApi], sessions: [finishedSession], settings: DEFAULT_SETTINGS });
+  main.publish('transcript', transcript, { sessionId: finishedSession.id });
   render(
     <ApiProvider api={main}>
       <App />
     </ApiProvider>,
   );
-  openFromSidebar(session.title);
-  return main;
+  openFromSidebar(finishedSession.title);
 }
 
 const toggleOutline = () => fireEvent.keyDown(document.body, { key: 'o', ctrlKey: true, shiftKey: true });

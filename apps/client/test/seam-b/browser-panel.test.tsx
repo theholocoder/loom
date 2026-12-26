@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { Commands, Project, Server, Session } from '../../src/shared/api';
+import type { Project, Server, Session } from '../../src/shared/api';
 import type { BrowserPage } from '../../src/shared/browser';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import type { SessionPanels } from '../../src/shared/panels';

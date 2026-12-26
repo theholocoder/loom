@@ -5,29 +5,12 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session, TranscriptItem } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
+import { billingApi, workingSession } from './fixtures';
 
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'Claude Code',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
-const working: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Fix the cart total',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'Claude Code',
-  status: 'working',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
+const project: Project = { ...billingApi, defaultAgent: 'Claude Code' };
+const working: Session = { ...workingSession, title: 'Fix the cart total', agent: 'Claude Code' };
 
 type Compaction = Extract<TranscriptItem, { kind: 'compaction' }>;
 

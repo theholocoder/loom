@@ -1,24 +1,20 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
 import { type AgentState, type Commands, type EnvironmentStatus, type ModelChoice, type Project, type Session } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 import { settingsPage } from './settings-page';
 import { typeIn } from './prompt';
+import { renderApp } from './render-app';
+import { billingApi, workingSession } from './fixtures';
 
 afterEach(cleanup);
 
 const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
+  ...billingApi,
   defaultAgent: 'Claude Code',
   defaultModel: { model: 'claude-fable-5-2', effort: 'high' },
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
   forge: { state: 'no-remote', checking: false },
 };
 
@@ -33,17 +29,7 @@ const native = (agents: Record<string, AgentState>): EnvironmentStatus => ({
 
 const bothReady = native({ OpenCode: 'ready', 'Claude Code': 'ready' });
 
-const started: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Hi',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'OpenCode',
-  status: 'working',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
+const started: Session = { ...workingSession, title: 'Hi' };
 
 const MODELS: Record<string, ModelChoice[]> = {
   OpenCode: [{ id: 'anthropic/claude-sonnet-5-5', name: 'Claude Sonnet 5.5', efforts: [] }],
@@ -53,18 +39,9 @@ const MODELS: Record<string, ModelChoice[]> = {
   ],
 };
 
-function renderApp(main: FakeMain) {
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
-  );
-  return main;
-}
-
 function newSession(environment: EnvironmentStatus, projects: Project[] = [project]) {
   const created: Array<Commands['sessions.start']['params']> = [];
-  const main = renderApp(
+  renderApp(
     new FakeMain(
       { projects, environments: [environment] },
       {
@@ -76,7 +53,7 @@ function newSession(environment: EnvironmentStatus, projects: Project[] = [proje
       },
     ),
   );
-  return { pane: startNewSession(), created, main };
+  return { pane: startNewSession(), created };
 }
 
 const send = (pane: HTMLElement) => {

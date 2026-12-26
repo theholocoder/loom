@@ -1,37 +1,19 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { typeIn } from './prompt';
 import { settingsPage } from './settings-page';
+import { renderApp } from './render-app';
+import { loom, finishedSession } from './fixtures';
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
 
-function renderApp(main: FakeMain) {
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
-  );
-  return main;
-}
-
 const inbox = () => screen.getByRole('complementary', { name: 'Inbox' });
 
-const loom: Project = {
-  id: 1,
-  name: 'loom',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/loom' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'theholocoder/loom' },
-};
 const billing: Project = {
   id: 2,
   name: 'billing-api',
@@ -50,14 +32,11 @@ let nextId = 1;
 function session(change: Partial<Session>): Session {
   const id = nextId++;
   return {
+    ...finishedSession,
     id,
     projectId: loom.id,
     title: `Session ${id}`,
     workingCopy: { kind: 'checkout', path: '/home/dev/loom' },
-    agent: 'OpenCode',
-    status: 'waiting',
-    waitingReason: 'finished',
-    unread: false,
     createdAt: NOW - 3_600_000,
     updatedAt: NOW - 60_000,
     ...change,

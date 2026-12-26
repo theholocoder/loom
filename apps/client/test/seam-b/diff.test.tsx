@@ -1,65 +1,21 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { SelectedLineRange } from '@pierre/diffs';
-import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import { WATCH_INTERVAL_MS, WIDE_CHANGES_PX } from '../../src/renderer/Changes';
-import { type DiffFile, type DiffScope, type DiffSummary, type Project, type Session } from '../../src/shared/api';
+import { type DiffBaseSource, type DiffFile, type DiffScope, type DiffSummary, type Session } from '../../src/shared/api';
 import { DEFAULT_SETTINGS, type SettingsChange } from '../../src/shared/settings';
 import { FakeMain, HIDDEN_PANELS } from './fake-main';
 import { typeIn } from './prompt';
+import { billingApi, worktreeSession } from './fixtures';
+import { drawn } from './patch-diff';
 
-type DiffProps = {
-  patch: string;
-  options: { onGutterUtilityClick?: (range: SelectedLineRange) => void } & Record<string, unknown>;
-  lineAnnotations?: Array<{ side: string; lineNumber: number; metadata?: string }>;
-  selectedLines?: SelectedLineRange | null;
-  renderAnnotation?: (annotation: { side: string; lineNumber: number; metadata?: string }) => ReactNode;
-};
-const drawn = vi.hoisted(() => new Map<string, DiffProps>());
-
-// The library draws in a shadow DOM and highlights asynchronously; these tests
-// stop at the data Loom hands it, and at what it calls back with.
-vi.mock('@pierre/diffs/react', () => ({
-  PatchDiff: (props: DiffProps) => {
-    drawn.set(props.patch, props);
-    return (
-      <div>
-        <pre data-testid="patch-diff" data-options={JSON.stringify(props.options)} data-selected={JSON.stringify(props.selectedLines ?? null)}>
-          {props.patch}
-        </pre>
-        {props.lineAnnotations?.map((a) => <div key={`${a.side}:${a.lineNumber}:${a.metadata}`}>{props.renderAnnotation?.(a)}</div>)}
-      </div>
-    );
-  },
-}));
+vi.mock('@pierre/diffs/react', () => import('./patch-diff'));
 
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
-const session: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Fix login',
-  workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/fix-login' },
-  branch: 'loom/fix-login',
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-  diffStat: { files: 4, added: 1210, removed: 3 },
-};
+const session: Session = { ...worktreeSession, diffStat: { files: 4, added: 1210, removed: 3 } };
 
 const files: DiffFile[] = [
   { path: 'src/auth/login.ts', status: 'committed', added: 5, removed: 2, binary: false },
@@ -86,13 +42,18 @@ function renderOpen(main: FakeMain, s: Session = session) {
 const showChanges = () => fireEvent.keyDown(document.body, { key: 'd' });
 const hideChanges = showChanges;
 
-function fakeMain(result: DiffSummary = summary, s: Session = session, settings = DEFAULT_SETTINGS) {
+function diffingMain(handlers: ConstructorParameters<typeof FakeMain>[1], s: Session = session, settings = DEFAULT_SETTINGS) {
   return new FakeMain(
-    { projects: [project], sessions: [s], settings },
-    {
-      'sessions.diff': ({ scope }) => (result.available ? { ...result, files: result.files.filter((f) => inScope(f, scope)) } : result),
-      'sessions.diffFile': ({ path }) => ({ text: text(path), truncated: false }),
-    },
+    { projects: [billingApi], sessions: [s], settings },
+    { 'sessions.diffFile': ({ path }) => ({ text: text(path), truncated: false }), ...handlers },
+  );
+}
+
+function fakeMain(result: DiffSummary = summary, s: Session = session, settings = DEFAULT_SETTINGS) {
+  return diffingMain(
+    { 'sessions.diff': ({ scope }) => (result.available ? { ...result, files: result.files.filter((f) => inScope(f, scope)) } : result) },
+    s,
+    settings,
   );
 }
 
@@ -174,13 +135,9 @@ describe('the Changes view', () => {
   it("never reads the files of the scope it's leaving under the one it's switching to", async () => {
     let uncommitted = (_: DiffSummary) => {};
     const main = renderOpen(
-      new FakeMain(
-        { projects: [project], sessions: [session], settings: DEFAULT_SETTINGS },
-        {
-          'sessions.diff': ({ scope }) => (scope === 'uncommitted' ? new Promise<DiffSummary>((resolve) => (uncommitted = resolve)) : { ...summary, files: files.slice(0, 2) }),
-          'sessions.diffFile': ({ path }) => ({ text: text(path), truncated: false }),
-        },
-      ),
+      diffingMain({
+        'sessions.diff': ({ scope }) => (scope === 'uncommitted' ? new Promise<DiffSummary>((resolve) => (uncommitted = resolve)) : { ...summary, files: files.slice(0, 2) }),
+      }),
     );
     showChanges();
     await waitFor(() => expect(within(panel()).getAllByTestId('patch-diff')).toHaveLength(2));
@@ -196,17 +153,14 @@ describe('the Changes view', () => {
   it('works the diff out again, once and without an error, when files it lists have left it', async () => {
     let listed = files.slice(0, 2);
     const main = renderOpen(
-      new FakeMain(
-        { projects: [project], sessions: [session], settings: DEFAULT_SETTINGS },
-        {
-          'sessions.diff': () => {
-            const now = listed;
-            listed = [{ ...files[0]!, path: 'src/still-here.ts' }];
-            return { ...summary, files: now };
-          },
-          'sessions.diffFile': ({ path }) => (path === 'src/still-here.ts' ? { text: text(path), truncated: false } : null),
+      diffingMain({
+        'sessions.diff': () => {
+          const now = listed;
+          listed = [{ ...files[0]!, path: 'src/still-here.ts' }];
+          return { ...summary, files: now };
         },
-      ),
+        'sessions.diffFile': ({ path }) => (path === 'src/still-here.ts' ? { text: text(path), truncated: false } : null),
+      }),
     );
     showChanges();
     const here = await within(panel()).findByRole('region', { name: 'src/still-here.ts' });
@@ -257,16 +211,12 @@ describe('the Changes view', () => {
   });
 
   it('shows why the diff could not be worked out, still offering the uncommitted changes', async () => {
-    const main = new FakeMain(
-      { projects: [project], sessions: [session], settings: DEFAULT_SETTINGS },
-      {
-        'sessions.diff': ({ scope }) => {
-          if (scope === 'uncommitted') return { available: true, readOnly: false, base: 'HEAD', files: [files[1]!] };
-          throw new Error("There's no origin/main or origin/master here, nor a local main or master, to compare with.");
-        },
-        'sessions.diffFile': ({ path }) => ({ text: text(path), truncated: false }),
+    const main = diffingMain({
+      'sessions.diff': ({ scope }) => {
+        if (scope === 'uncommitted') return { available: true, readOnly: false, base: 'HEAD', files: [files[1]!] };
+        throw new Error("There's no origin/main or origin/master here, nor a local main or master, to compare with.");
       },
-    );
+    });
     renderOpen(main);
     showChanges();
     expect((await within(panel()).findByRole('alert')).textContent).toMatch(/nor a local main/);
@@ -298,14 +248,10 @@ describe('the Changes view', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       let fingerprint = 'one';
-      const main = new FakeMain(
-        { projects: [project], sessions: [session], settings: DEFAULT_SETTINGS },
-        {
-          'sessions.diff': () => summary,
-          'sessions.diffFile': ({ path }) => ({ text: text(path), truncated: false }),
-          'sessions.diffFingerprint': () => fingerprint,
-        },
-      );
+      const main = diffingMain({
+        'sessions.diff': () => summary,
+        'sessions.diffFingerprint': () => fingerprint,
+      });
       renderOpen(main);
       showChanges();
       await waitFor(() => expect(diffCalls(main, 'sessions.diffFingerprint').length).toBeGreaterThan(0));
@@ -346,12 +292,13 @@ describe('the Changes view', () => {
 describe('a file\'s diff', () => {
   const oneFile = (file: DiffFile, diff: { text: string; truncated: boolean }, settings = DEFAULT_SETTINGS) =>
     renderOpen(
-      new FakeMain(
-        { projects: [project], sessions: [session], settings },
+      diffingMain(
         {
           'sessions.diff': () => ({ ...summary, files: [file] }),
           'sessions.diffFile': () => diff,
         },
+        session,
+        settings,
       ),
     );
   const loginTs = files[0]!;
@@ -502,16 +449,12 @@ describe('remembering how the diffs are laid out', () => {
   it('goes back when the choice cannot be saved', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     renderOpen(
-      new FakeMain(
-        { projects: [project], sessions: [session], settings: DEFAULT_SETTINGS },
-        {
-          'sessions.diff': () => summary,
-          'sessions.diffFile': ({ path }) => ({ text: text(path), truncated: false }),
-          'settings.set': () => {
-            throw new Error('disk full');
-          },
+      diffingMain({
+        'sessions.diff': () => summary,
+        'settings.set': () => {
+          throw new Error('disk full');
         },
-      ),
+      }),
     );
     await openPanel();
     click('Wrap long lines');
@@ -583,14 +526,10 @@ describe('the tree of changed files', () => {
   const open = async (...changes: DiffFile[]) => {
     let listed = changes;
     let fingerprint = 'one';
-    const main = new FakeMain(
-      { projects: [project], sessions: [session], settings: DEFAULT_SETTINGS },
-      {
-        'sessions.diff': () => ({ ...summary, files: listed }),
-        'sessions.diffFile': ({ path }) => ({ text: text(path), truncated: false }),
-        'sessions.diffFingerprint': () => fingerprint,
-      },
-    );
+    const main = diffingMain({
+      'sessions.diff': () => ({ ...summary, files: listed }),
+      'sessions.diffFingerprint': () => fingerprint,
+    });
     renderOpen(main);
     showChanges();
     await within(panel()).findByRole('navigation', { name: 'Changed files' });
@@ -766,19 +705,15 @@ describe('searching the changed files', () => {
 
 describe("the diff's base", () => {
   it("shows what the diff is against, says in its tooltip when it is only origin's default, and sets another, refreshing the diff", async () => {
-    let base = { base: 'origin/main', baseSource: 'default' as const };
+    let base: { base: string; baseSource: DiffBaseSource } = { base: 'origin/main', baseSource: 'default' };
     const main = renderOpen(
-      new FakeMain(
-        { projects: [project], sessions: [session], settings: DEFAULT_SETTINGS },
-        {
-          'sessions.diff': () => ({ ...summary, ...base }),
-          'sessions.diffFile': ({ path }) => ({ text: text(path), truncated: false }),
-          'sessions.diffBases': () => ['origin/main', 'origin/release/1.2'],
-          'sessions.setDiffBase': ({ base: chosen }) => {
-            base = { base: chosen, baseSource: 'recorded' as never };
-          },
+      diffingMain({
+        'sessions.diff': () => ({ ...summary, ...base }),
+        'sessions.diffBases': () => ['origin/main', 'origin/release/1.2'],
+        'sessions.setDiffBase': ({ base: chosen }) => {
+          base = { base: chosen, baseSource: 'recorded' };
         },
-      ),
+      }),
     );
     showChanges();
     const panel = await screen.findByRole('tabpanel', { name: 'Changes' });
@@ -891,10 +826,7 @@ describe('commenting on the diff', () => {
   it("doesn't show a note on a diff that no longer holds the lines it quotes, keeping its chip", async () => {
     let patch = text(loginTs);
     const main = await open(
-      new FakeMain(
-        { projects: [project], sessions: [session], settings: DEFAULT_SETTINGS },
-        { 'sessions.diff': () => ({ ...summary, files: [files[0]!] }), 'sessions.diffFile': () => ({ text: patch, truncated: false }) },
-      ),
+      diffingMain({ 'sessions.diff': () => ({ ...summary, files: [files[0]!] }), 'sessions.diffFile': () => ({ text: patch, truncated: false }) }),
     );
     await comment({ start: 2, side: 'additions', end: 2, endSide: 'additions' }, 'Rename it.');
     expect(within(panel()).getByRole('note', { name: `Your comment on ${loginTs}:2` })).toBeTruthy();
@@ -991,10 +923,7 @@ describe('commenting on the diff', () => {
   it("numbers a range on the new side when it holds any new line, on the old side only when it's all removed lines", async () => {
     const patch = `diff --git a/${loginTs} b/${loginTs}\n--- a/${loginTs}\n+++ b/${loginTs}\n@@ -50,3 +45,3 @@\n-gone\n-also gone\n+here\n context\n`;
     await open(
-      new FakeMain(
-        { projects: [project], sessions: [session], settings: DEFAULT_SETTINGS },
-        { 'sessions.diff': () => ({ ...summary, files: [files[0]!] }), 'sessions.diffFile': () => ({ text: patch, truncated: false }) },
-      ),
+      diffingMain({ 'sessions.diff': () => ({ ...summary, files: [files[0]!] }), 'sessions.diffFile': () => ({ text: patch, truncated: false }) }),
     );
     const plus = (range: SelectedLineRange) => act(() => drawn.get(patch)!.options.onGutterUtilityClick!(range));
     const add = async (range: SelectedLineRange, label: string) => {
@@ -1020,16 +949,12 @@ describe('commenting on the diff', () => {
 
   it('keeps the chips when the send fails', async () => {
     await open(
-      new FakeMain(
-        { projects: [project], sessions: [session], settings: DEFAULT_SETTINGS },
-        {
-          'sessions.diff': () => summary,
-          'sessions.diffFile': ({ path }) => ({ text: text(path), truncated: false }),
-          'sessions.send': () => {
-            throw new Error('Answer the question first.');
-          },
+      diffingMain({
+        'sessions.diff': () => summary,
+        'sessions.send': () => {
+          throw new Error('Answer the question first.');
         },
-      ),
+      }),
     );
     await comment({ start: 1, side: 'additions', end: 1, endSide: 'additions' }, 'Typo?');
     fireEvent.click(composer().getByRole('button', { name: 'Send' }));

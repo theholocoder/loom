@@ -1,54 +1,30 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
 import type { Issue, IssueDetails, Timeline, Project, Session } from '../../src/shared/api';
 import { startNewSession } from './new-session';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
+import { renderApp } from './render-app';
+import { billingApi, finishedSession } from './fixtures';
 
 afterEach(cleanup);
 
-function renderApp(main: FakeMain) {
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
-  );
-  return main;
-}
-
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 const loginBug: Issue = { number: 31, title: 'Fix the login bug', body: 'SSO 500s.', url: 'https://github.com/acme/billing-api/issues/31' };
 const darkMode: Issue = { number: 7, title: 'Dark mode', body: '', url: 'https://github.com/acme/billing-api/issues/7' };
 
 const fromIssue: Session = {
+  ...finishedSession,
   id: 9,
-  projectId: 1,
   title: '#31 Fix the login bug',
   workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/billing-api/31-fix-login-bug' },
-  agent: 'OpenCode',
   branch: 'loom/31-fix-login-bug',
   issue: { number: 31, url: loginBug.url },
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
 };
 
 describe('starting a Session from an issue', () => {
   it('searches open issues, names the branch after the one picked, and starts with no prompt of its own', async () => {
     const main = renderApp(
-      new FakeMain({ projects: [project] }, {
+      new FakeMain({ projects: [billingApi] }, {
         'projects.issues': ({ search }) => [loginBug, darkMode].filter((i) => !search || i.title.toLowerCase().includes(search.toLowerCase())),
         'sessions.start': () => {
           main.publish('sessions', [fromIssue]);
@@ -75,7 +51,7 @@ describe('starting a Session from an issue', () => {
 
   it('goes from Ctrl+Shift+N to a started Session with the keyboard alone: Enter picks the first issue listed, then sends', async () => {
     const main = renderApp(
-      new FakeMain({ projects: [project] }, {
+      new FakeMain({ projects: [billingApi] }, {
         'projects.issues': ({ search }) => [loginBug, darkMode].filter((i) => !search || i.title.toLowerCase().includes(search.toLowerCase())),
         'sessions.start': () => {
           main.publish('sessions', [fromIssue]);
@@ -104,7 +80,7 @@ describe('starting a Session from an issue', () => {
   });
 
   it('can be unlinked before starting, going back to the branch from the prompt', async () => {
-    renderApp(new FakeMain({ projects: [project] }, { 'projects.issues': () => [loginBug] }));
+    renderApp(new FakeMain({ projects: [billingApi] }, { 'projects.issues': () => [loginBug] }));
     const pane = startNewSession();
     fireEvent.click(within(pane).getByRole('button', { name: 'Link an issue…' }));
     fireEvent.click(await within(pane).findByRole('option', { name: '#31 Fix the login bug' }));
@@ -126,7 +102,7 @@ describe('starting a Session from an issue', () => {
     [{ state: 'no-remote' }, 'needs an origin remote'],
     [{ state: 'error', error: 'boom' }, 'boom'],
   ] as const)('is off with a hint when the Forge is %o', (forge, hint) => {
-    renderApp(new FakeMain({ projects: [{ ...project, forge: { ...forge, checking: false } }] }));
+    renderApp(new FakeMain({ projects: [{ ...billingApi, forge: { ...forge, checking: false } }] }));
     const button = within(startNewSession()).getByRole('button', { name: 'Link an issue…' }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     expect(button.title).toContain(hint);
@@ -135,12 +111,12 @@ describe('starting a Session from an issue', () => {
 
   it('is on for a GitLab glab resolved from the checkout, whose web host differs from the SSH one', () => {
     const forge = { state: 'available', checking: false, kind: 'gitlab', host: 'gitlab.axiocode.net', repository: 'axio/team/app', remote: 'git@gitlab-ssh.axiocode.net:axio/team/app.git' } as const;
-    renderApp(new FakeMain({ projects: [{ ...project, forge }] }));
+    renderApp(new FakeMain({ projects: [{ ...billingApi, forge }] }));
     expect((within(startNewSession()).getByRole('button', { name: 'Link an issue…' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("isn't shown before the Forge is checked", () => {
-    renderApp(new FakeMain({ projects: [{ ...project, forge: { state: 'unknown', checking: true } }] }));
+    renderApp(new FakeMain({ projects: [{ ...billingApi, forge: { state: 'unknown', checking: true } }] }));
     expect(within(startNewSession()).queryByRole('button', { name: 'Link an issue…' })).toBeNull();
   });
 });
@@ -152,7 +128,7 @@ describe("a Session's linked issue", () => {
 
   it('is linked from the Link issue chip, searching the open issues', async () => {
     const main = renderApp(
-      new FakeMain({ projects: [project], sessions: [plain] }, {
+      new FakeMain({ projects: [billingApi], sessions: [plain] }, {
         'projects.issues': () => [loginBug, darkMode],
         'sessions.linkIssue': ({ issue }) => main.publish('sessions', [{ ...plain, issue }]),
       }),
@@ -170,7 +146,7 @@ describe("a Session's linked issue", () => {
 
   it('links the issue a pasted URL names, with Enter', async () => {
     const main = renderApp(
-      new FakeMain({ projects: [project], sessions: [plain] }, {
+      new FakeMain({ projects: [billingApi], sessions: [plain] }, {
         'projects.issues': ({ search }) => (search === darkMode.url ? [darkMode] : [loginBug]),
         'sessions.linkIssue': ({ issue }) => main.publish('sessions', [{ ...plain, issue }]),
       }),
@@ -188,7 +164,7 @@ describe("a Session's linked issue", () => {
   });
 
   it("shows why the agent's Link issue tool couldn't link one", () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [plain] }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [plain] }));
     const reason = "https://github.com/someone/else/issues/31 isn't an issue of this Project's repository.";
     main.publish('transcript', [{ kind: 'issue-refused', id: 0, issue: 'https://github.com/someone/else/issues/31', reason }], { sessionId: 9 });
     openSession('Fix SSO');
@@ -197,7 +173,7 @@ describe("a Session's linked issue", () => {
 
   it('says why linking one failed', async () => {
     renderApp(
-      new FakeMain({ projects: [project], sessions: [plain] }, {
+      new FakeMain({ projects: [billingApi], sessions: [plain] }, {
         'projects.issues': () => [loginBug],
         'sessions.linkIssue': () => {
           throw new Error("This Session's Project was removed, so it can't be linked to an issue.");
@@ -212,12 +188,12 @@ describe("a Session's linked issue", () => {
   });
 
   it('offers no Link issue with the Forge off, nor on an archived Session', () => {
-    renderApp(new FakeMain({ projects: [{ ...project, forge: { state: 'no-remote', checking: false } }], sessions: [plain] }));
+    renderApp(new FakeMain({ projects: [{ ...billingApi, forge: { state: 'no-remote', checking: false } }], sessions: [plain] }));
     openSession('Fix SSO');
     expect(within(glance()).queryByRole('button', { name: 'Link issue' })).toBeNull();
     cleanup();
 
-    renderApp(new FakeMain({ projects: [project], sessions: [{ ...plain, status: 'archived', waitingReason: undefined }] }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions: [{ ...plain, status: 'archived', waitingReason: undefined }] }));
     openFromSidebar('Archived');
     openSession('Fix SSO');
     expect(within(glance()).queryByRole('button', { name: 'Link issue' })).toBeNull();
@@ -251,7 +227,7 @@ describe('the Issue Panel', () => {
   };
 
   it("opens from the issue's chip in the Glance strip, showing its state, reference, labels, title, author, age, comments and body", async () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [fromIssue] }, { 'sessions.issue': () => details }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [fromIssue] }, { 'sessions.issue': () => details }));
     openSession(fromIssue.title);
 
     const shown = panel();
@@ -267,7 +243,7 @@ describe('the Issue Panel', () => {
   });
 
   it('shows its comments, their replies nested, and its events, oldest first, each comment opening on the Forge', async () => {
-    const main = renderApp(new FakeMain({ projects: [project], sessions: [fromIssue] }, { 'sessions.issue': () => details, 'sessions.issueTimeline': () => timeline }));
+    const main = renderApp(new FakeMain({ projects: [billingApi], sessions: [fromIssue] }, { 'sessions.issue': () => details, 'sessions.issueTimeline': () => timeline }));
     openSession(fromIssue.title);
 
     const shown = panel();
@@ -289,7 +265,7 @@ describe('the Issue Panel', () => {
 
   it('shows the issue while its activity is still read', async () => {
     let answer: ((read: Timeline) => void) | undefined;
-    renderApp(new FakeMain({ projects: [project], sessions: [fromIssue] }, { 'sessions.issue': () => details, 'sessions.issueTimeline': () => new Promise<Timeline>((resolve) => (answer = resolve)) }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions: [fromIssue] }, { 'sessions.issue': () => details, 'sessions.issueTimeline': () => new Promise<Timeline>((resolve) => (answer = resolve)) }));
     openSession(fromIssue.title);
 
     const shown = panel();
@@ -303,7 +279,7 @@ describe('the Issue Panel', () => {
 
   it('keeps the activity it shows when reading it again fails, and says why', async () => {
     let fails = false;
-    renderApp(new FakeMain({ projects: [project], sessions: [fromIssue] }, {
+    renderApp(new FakeMain({ projects: [billingApi], sessions: [fromIssue] }, {
       'sessions.issue': () => details,
       'sessions.issueTimeline': () => {
         if (fails) throw new Error('error connecting to github.com');
@@ -329,7 +305,7 @@ describe('the Issue Panel', () => {
     ['older', 'Only the latest activity shows here; open it on GitHub for the rest.'],
     ['unread', "Some of its activity couldn't be read; open it on GitHub to see it all."],
   ] as const)('says when some of its activity is missing: %s', async (missing, said) => {
-    renderApp(new FakeMain({ projects: [project], sessions: [fromIssue] }, { 'sessions.issue': () => ({ ...details, commentCount: 130 }), 'sessions.issueTimeline': () => ({ ...timeline, missing }) }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions: [fromIssue] }, { 'sessions.issue': () => ({ ...details, commentCount: 130 }), 'sessions.issueTimeline': () => ({ ...timeline, missing }) }));
     openSession(fromIssue.title);
 
     const shown = panel();
@@ -340,7 +316,7 @@ describe('the Issue Panel', () => {
 
   it('opens it on the Forge, and unlinks it, closing the Panel', async () => {
     const main = renderApp(
-      new FakeMain({ projects: [project], sessions: [fromIssue] }, {
+      new FakeMain({ projects: [billingApi], sessions: [fromIssue] }, {
         'sessions.issue': () => details,
         'sessions.unlinkIssue': () => main.publish('sessions', [{ ...fromIssue, issue: undefined }]),
       }),
@@ -358,7 +334,7 @@ describe('the Issue Panel', () => {
   });
 
   it('says it is closed, and on GitLab, opens it there', async () => {
-    const gitlab: Project = { ...project, forge: { state: 'available', checking: false, kind: 'gitlab', repository: 'acme/billing-api' } };
+    const gitlab: Project = { ...billingApi, forge: { state: 'available', checking: false, kind: 'gitlab', repository: 'acme/billing-api' } };
     renderApp(new FakeMain({ projects: [gitlab], sessions: [fromIssue] }, { 'sessions.issue': () => ({ ...details, state: 'closed', labels: [], commentCount: 0, body: '' }) }));
     openSession(fromIssue.title);
 
@@ -374,7 +350,7 @@ describe('the Issue Panel', () => {
   it("says why it couldn't be read, and reads it again on asking", async () => {
     let fail = true;
     renderApp(
-      new FakeMain({ projects: [project], sessions: [fromIssue] }, {
+      new FakeMain({ projects: [billingApi], sessions: [fromIssue] }, {
         'sessions.issue': () => {
           if (fail) throw new Error('gh: Not Found (HTTP 404)');
           return details;
@@ -392,14 +368,14 @@ describe('the Issue Panel', () => {
   });
 
   it('is offered by the + menu only while the Session has an issue', () => {
-    renderApp(new FakeMain({ projects: [project], sessions: [fromIssue] }, { 'sessions.issue': () => details }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions: [fromIssue] }, { 'sessions.issue': () => details }));
     openSession(fromIssue.title);
     fireEvent.click(screen.getByRole('button', { name: 'Add a Panel to the Side area' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Issue' }));
     expect(screen.getByRole('tabpanel', { name: 'Issue' })).toBeTruthy();
     cleanup();
 
-    renderApp(new FakeMain({ projects: [project], sessions: [{ ...fromIssue, issue: undefined }] }));
+    renderApp(new FakeMain({ projects: [billingApi], sessions: [{ ...fromIssue, issue: undefined }] }));
     openSession(fromIssue.title);
     fireEvent.click(screen.getByRole('button', { name: 'Add a Panel to the Side area' }));
     expect(screen.queryByRole('menuitem', { name: 'Issue' })).toBeNull();

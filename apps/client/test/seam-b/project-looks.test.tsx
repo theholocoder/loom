@@ -4,6 +4,7 @@ import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session, UsageDashboard } from '../../src/shared/api';
 import { emptyDashboard, FakeMain } from './fake-main';
+import { finishedSession } from './fixtures';
 
 afterEach(cleanup);
 
@@ -19,15 +20,11 @@ const web: Project = {
 };
 
 const waiting: Session = {
+  ...finishedSession,
   id: 9,
   projectId: web.id,
   title: 'Fix the header',
   workingCopy: { kind: 'checkout', path: '/home/dev/web-frontend' },
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
   updatedAt: 2,
 };
 

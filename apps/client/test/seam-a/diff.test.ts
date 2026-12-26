@@ -1,8 +1,10 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { git, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor } from './harness';
+import { WorkingCopyDiff } from '../../src/main/sessions/diff';
+import type { BridgeCall } from '../../src/main/environments/exec';
 import type { DiffFile, DiffSummary } from '../../src/shared/api';
 
 async function started(workingCopy: 'worktree' | 'checkout' = 'worktree', turns = 1, defaultBranch = 'main', maxUntrackedCounted?: number, userDataDir?: string) {
@@ -90,6 +92,28 @@ describe("a Session's diff", () => {
 
     await waitFor(main.api, 'sessions', session(id, (s) => s.diffStat?.files === 6 && s.diffStat.added === 1 + 2 + 2 + 3 && s.diffStat.removed === 1));
     expect(git(checkout, 'log', '--oneline', 'origin/main').split('\n')).toHaveLength(3);
+  });
+
+  it('asks git each question once for a summary and its counts', async () => {
+    const machine = tempMachine();
+    const checkout = machine.gitClone(machine.gitOrigin('billing-api'), 'billing-api');
+    git(checkout, 'switch', '--quiet', '-c', 'loom/fix');
+    machine.commit(checkout, 'app.js', 'one\n');
+    writeFileSync(join(checkout, 'app.js'), 'two\n');
+    writeFileSync(join(checkout, 'notes.txt'), 'new\n');
+    const asked: string[] = [];
+    const request = (async (_method: string, _timeoutMs: number, params: { command: string; args: string[] }) => {
+      asked.push(params.args.join(' '));
+      const { status, stdout, stderr } = spawnSync(params.command, params.args, { encoding: 'utf8' });
+      return { path: params.command, exitCode: status, stdout, stderr };
+    }) as BridgeCall;
+    const diff = new WorkingCopyDiff({ label: 'test', request, home: () => undefined }, { repo: checkout, defaultBranch: 'main' });
+
+    const [summary, counts] = await Promise.all([diff.summary('all'), diff.counts()]);
+
+    expect(files(summary).map((f) => [f.path, f.status])).toEqual([['app.js', 'modified'], ['notes.txt', 'untracked']]);
+    expect(counts).toEqual({ all: 2, committed: 1, uncommitted: 2 });
+    expect(asked.filter((args, i) => asked.indexOf(args) !== i)).toEqual([]);
   });
 
   it('shows the Session header changes control from git diff --shortstat at the end of each turn', async () => {

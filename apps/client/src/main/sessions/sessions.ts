@@ -1956,7 +1956,7 @@ export class Sessions {
       this.transcripts.add(id, { kind: 'feedback', ...feedback, state: 'sent' });
       this.setAutoPrompts(id, this.autoPromptsSoFar(id) + 1);
       const message = { text: feedbackPrompt(feedback, this.forgeCli(id)) };
-      if (session.status === 'working') this.queue.enqueue(id, message);
+      if (this.inRun(id) || (session.status === 'working' && this.lastRunFailed(id))) this.queue.enqueue(id, message);
       else this.reply(id, message);
       return true;
     }

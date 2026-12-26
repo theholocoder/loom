@@ -2,24 +2,16 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { ForgeAccount, IssueDetails, Timeline, MyIssue, MyIssues, Project, Session } from '../../src/shared/api';
+import type { ForgeAccount, IssueDetails, Timeline, MyIssue, MyIssues } from '../../src/shared/api';
 import { pickedProject } from './new-session';
 import { FakeMain } from './fake-main';
+import { sessionStartedAt } from './fixtures';
+import { project } from './linked-looms';
 
 afterEach(cleanup);
 
 const github: ForgeAccount = { kind: 'github', host: 'github.com', user: 'octocat', environmentId: 'native' };
 const gitlab: ForgeAccount = { kind: 'gitlab', host: 'gitlab.example.org', user: 'octocat', environmentId: 'native' };
-
-const project = (id: number, name: string): Project => ({
-  id,
-  name,
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: `/home/dev/${name}` },
-  forge: { state: 'available', checking: false, kind: 'github', host: 'github.com', repository: 'theholocoder/loom' },
-});
 
 const loom = project(1, 'loom');
 const loomToo = project(2, 'loom-too');
@@ -43,19 +35,6 @@ const listed: MyIssues = { accounts: [github, gitlab], issues: [darkMode, loginB
 
 const details: IssueDetails = { number: 31, url: loginBug.url, title: 'Fix the login bug', state: 'open', labels: ['bug'], author: 'octocat', body: 'Login fails **twice**.', commentCount: 1 };
 const timeline: Timeline = { entries: [{ type: 'comment', author: 'bob', body: 'Seen it too.', url: `${loginBug.url}#issuecomment-1`, replies: [] }] };
-
-const session = (id: number, over: Partial<Session> = {}): Session => ({
-  id,
-  projectId: 1,
-  title: `Session ${id}`,
-  workingCopy: { kind: 'checkout', path: '/home/dev/loom' },
-  agent: 'OpenCode',
-  status: 'waiting',
-  unread: false,
-  createdAt: id,
-  updatedAt: id,
-  ...over,
-});
 
 function openScreen(main: FakeMain) {
   render(
@@ -201,7 +180,7 @@ describe('My issues', () => {
 
   it('opens the Session that links the issue, or picks one of several, active ones first', async () => {
     const link = { number: 31, url: loginBug.url };
-    const sessions = [session(1, { issue: link, status: 'archived', updatedAt: 9, title: 'Old try' }), session(2, { issue: link, updatedAt: 5, title: 'Login fix' })];
+    const sessions = [sessionStartedAt(1, { issue: link, status: 'archived', updatedAt: 9, title: 'Old try' }), sessionStartedAt(2, { issue: link, updatedAt: 5, title: 'Login fix' })];
     const main = new FakeMain({ projects: [loom], sessions }, { 'forge.myIssues': () => listed, 'forge.issue': () => details });
     const view = openScreen(main);
 
@@ -215,7 +194,7 @@ describe('My issues', () => {
   });
 
   it('matches a Session linked through the older GitLab issue address', async () => {
-    const main = new FakeMain({ projects: [loom], sessions: [session(1, { issue: { number: 150, url: 'https://gitlab.example.org/acme/api/-/issues/150' } })] }, { 'forge.myIssues': () => listed });
+    const main = new FakeMain({ projects: [loom], sessions: [sessionStartedAt(1, { issue: { number: 150, url: 'https://gitlab.example.org/acme/api/-/issues/150' } })] }, { 'forge.myIssues': () => listed });
     const view = openScreen(main);
 
     fireEvent.click(await within(view).findByRole('button', { name: /Update channels/ }));

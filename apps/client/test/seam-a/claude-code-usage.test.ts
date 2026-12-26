@@ -1,7 +1,7 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { chmodSync, existsSync, readdirSync, utimesSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import Database from 'better-sqlite3';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../../src/main/storage/database';
 import { migrations } from '../../src/main/storage/migrations';
 import { agentReady, claudeReady, signedIn, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
@@ -134,6 +134,27 @@ describe.skipIf(windows)("usage from Claude Code's transcripts", () => {
     await waitFor(later.api, 'environments', claudeReady);
 
     expect((await settled(later, 90)).tokens).toBe(9900 + 3421 + 110);
+  });
+
+  it('counts a conversation it could not read at first once it can, though a later one was read meanwhile', async () => {
+    const { machine, checkout } = claudeMachine();
+    const { main } = await start(machine, checkout);
+    await settled(main);
+
+    machine.useClaudeCodeOutsideLoom('unreadable', { inputTokens: 100, outputTokens: 10 }, 'claude-sonnet-5-5');
+    const transcript = join(claudeProjects(machine.home), machine.home.replace(/[^a-zA-Z0-9]/g, '-'), 'unreadable.jsonl');
+    const anHourAgo = (Date.now() - 60 * 60_000) / 1000;
+    utimesSync(transcript, anHourAgo, anHourAgo);
+    chmodSync(transcript, 0o000);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    machine.useClaudeCodeOutsideLoom('later', { inputTokens: 40, outputTokens: 4 }, 'claude-sonnet-5-5');
+    expect((await settled(main)).tokens).toBe(44);
+    await settled(main);
+    expect(logged.mock.calls.map(([what]) => what as string)).toEqual(["could not read the steps of Claude Code's conversation unreadable:"]);
+    logged.mockRestore();
+
+    chmodSync(transcript, 0o600);
+    expect((await settled(main)).tokens).toBe(44 + 110);
   });
 });
 

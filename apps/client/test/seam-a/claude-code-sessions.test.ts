@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
 import type { TranscriptItem } from '../../src/shared/api';
-import { claudeReady, eventually, finished, processEnded, session, startMain, tempMachine, until, waitFor, type ClaudeScript, type Machine } from './harness';
+import { claudeReady, eventually, finished, processEnded, session, startMain, tempDir, tempMachine, until, waitFor, type ClaudeScript, type Machine } from './harness';
 
 const windows = process.platform === 'win32';
 
@@ -76,6 +76,21 @@ describe.skipIf(windows)('a Session on Claude Code', () => {
       return /^loom: the agent (was killed|exited with code \d+)$/m.test(text) ? text : undefined;
     });
     expect(log.split('[session/create] phase=spawn')).toHaveLength(2);
+  });
+
+  it('names no log file when it could not create one', async () => {
+    const machine = tempMachine();
+    machine.installClaude({ version: '2.1.332', signedIn: true, acp: { models: MODELS, failNew: { data: {} } } });
+    const userDataDir = tempDir('loom-agent-logs-');
+    writeFileSync(join(userDataDir, 'agent-logs'), 'a file where the folder should be');
+    const main = await startMain({ machine, userDataDir });
+    await waitFor(main.api, 'environments', claudeReady);
+    const project = await main.api.invoke('projects.link', { path: machine.gitRepo('billing-api') });
+
+    const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Hi' });
+
+    const [failed] = (await waitFor(main.api, 'sessions', session(created.id, (s) => s.status === 'waiting'))).filter((s) => s.id === created.id);
+    expect(failed!.error).toBe('Claude Code could not start a session: Internal error');
   });
 
   it("logs the Session's agent session id and working copy next to Claude Code's stderr", async () => {

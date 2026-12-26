@@ -2,34 +2,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { EnvironmentStatus, Project, Session, TranscriptItem } from '../../src/shared/api';
+import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
 import { openFromSidebar } from './sidebar';
 import { FakeMain } from './fake-main';
+import { billingApi, workingSession } from './fixtures';
 
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
-
-const working: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Say hello',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'OpenCode',
-  status: 'working',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
-const failed: Session = { ...working, status: 'waiting', waitingReason: 'error', error: 'Native could not start: spawn ENOENT' };
+const failed: Session = { ...workingSession, status: 'waiting', waitingReason: 'error', error: 'Native could not start: spawn ENOENT' };
 
 const environment = (state: EnvironmentStatus['state']): EnvironmentStatus => ({ id: 'native', label: 'Native', state });
 
@@ -47,8 +27,8 @@ function openSession(main: FakeMain, session: Session, transcript: TranscriptIte
 
 describe('a Working Session whose Environment is starting', () => {
   it('shows "Starting Native…" until the Environment is connected', () => {
-    const main = new FakeMain({ projects: [project], sessions: [working], environments: [environment('starting')] });
-    const chat = openSession(main, working, [{ kind: 'user', id: 1, text: 'Say hello' }]);
+    const main = new FakeMain({ projects: [billingApi], sessions: [workingSession], environments: [environment('starting')] });
+    const chat = openSession(main, workingSession, [{ kind: 'user', id: 1, text: 'Say hello' }]);
 
     expect(chat.getByText('Starting Native…')).toBeTruthy();
 
@@ -57,14 +37,14 @@ describe('a Working Session whose Environment is starting', () => {
   });
 
   it('shows "Starting Native…" while the Environment waits to restart', () => {
-    const main = new FakeMain({ projects: [project], sessions: [working], environments: [environment('disconnected')] });
-    expect(openSession(main, working).getByText('Starting Native…')).toBeTruthy();
+    const main = new FakeMain({ projects: [billingApi], sessions: [workingSession], environments: [environment('disconnected')] });
+    expect(openSession(main, workingSession).getByText('Starting Native…')).toBeTruthy();
   });
 });
 
 describe('a Session Waiting on an error', () => {
   it('offers Retry when its last prompt went unanswered', async () => {
-    const main = new FakeMain({ projects: [project], sessions: [failed], environments: [environment('failed')] });
+    const main = new FakeMain({ projects: [billingApi], sessions: [failed], environments: [environment('failed')] });
     const chat = openSession(main, failed, [
       { kind: 'user', id: 1, text: 'Say hello' },
       { kind: 'error', id: 2, message: failed.error! },
@@ -77,7 +57,7 @@ describe('a Session Waiting on an error', () => {
 
   it('shows why Retry failed', async () => {
     const main = new FakeMain(
-      { projects: [project], sessions: [failed], environments: [environment('failed')] },
+      { projects: [billingApi], sessions: [failed], environments: [environment('failed')] },
       {
         'sessions.retry': () => {
           throw new Error('Native is not connected');
@@ -96,7 +76,7 @@ describe('a Session Waiting on an error', () => {
 
   it('offers no Retry once the agent has answered: Continue carries on instead', () => {
     const restarted: Session = { ...failed, error: 'Environment restarted' };
-    const main = new FakeMain({ projects: [project], sessions: [restarted], environments: [environment('connected')] });
+    const main = new FakeMain({ projects: [billingApi], sessions: [restarted], environments: [environment('connected')] });
     const chat = openSession(main, restarted, [
       { kind: 'user', id: 1, text: 'Say hello' },
       { kind: 'agent', id: 2, text: 'Hello', streaming: false },
@@ -110,7 +90,7 @@ describe('a Session Waiting on an error', () => {
 
   it('offers neither once the run had finished before the Environment restarted', () => {
     const restarted: Session = { ...failed, error: 'Environment restarted' };
-    const main = new FakeMain({ projects: [project], sessions: [restarted], environments: [environment('connected')] });
+    const main = new FakeMain({ projects: [billingApi], sessions: [restarted], environments: [environment('connected')] });
     const chat = openSession(main, restarted, [
       { kind: 'user', id: 1, text: 'Say hello' },
       { kind: 'agent', id: 2, text: 'Hello', streaming: false },

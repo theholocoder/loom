@@ -1,50 +1,25 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App } from '../../src/renderer/App';
-import { ApiProvider } from '../../src/renderer/api';
 import type { MergeRequestDetails, Timeline, Project, Session, TranscriptItem } from '../../src/shared/api';
 import { Dates, ownLocale } from '../../src/shared/dates';
 import { FakeMain } from './fake-main';
 import { openFromSidebar } from './sidebar';
+import { renderApp } from './render-app';
+import { billingApi, worktreeSession } from './fixtures';
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
 
-function renderApp(main: FakeMain) {
-  render(
-    <ApiProvider api={main}>
-      <App />
-    </ApiProvider>,
-  );
-  return main;
-}
-
-const gitlab: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'gitlab', repository: 'acme/billing-api' },
-};
+const gitlab: Project = { ...billingApi, forge: { state: 'available', checking: false, kind: 'gitlab', repository: 'acme/billing-api' } };
 const url = 'https://gitlab.com/acme/billing-api/-/merge_requests/12';
 
 function session(fields: Partial<Session> = {}): Session {
   return {
+    ...worktreeSession,
     id: 1,
-    projectId: 1,
-    title: 'Fix login',
     workingCopy: { kind: 'worktree', path: '/home/dev/loom/worktrees/fix-login' },
-    agent: 'OpenCode',
-    status: 'waiting',
-    waitingReason: 'finished',
-    branch: 'loom/fix-login',
-    unread: false,
-    createdAt: 1,
-    updatedAt: 1,
     ...fields,
   };
 }

@@ -6,18 +6,11 @@ import type { AgentState, Commands, EnvironmentStatus, ModelChoice, PrimaryAgent
 import { startNewSession } from './new-session';
 import { FakeMain } from './fake-main';
 import { typeIn } from './prompt';
+import { billingApi, workingSession } from './fixtures';
 
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'no-remote', checking: false },
-};
+const project: Project = { ...billingApi, forge: { state: 'no-remote', checking: false } };
 
 const native = (agents: Record<string, AgentState>): EnvironmentStatus => ({
   id: 'native',
@@ -28,17 +21,7 @@ const native = (agents: Record<string, AgentState>): EnvironmentStatus => ({
   agents: Object.entries(agents).map(([name, state]) => ({ name, state, checking: false })),
 });
 
-const started: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Hi',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'Claude Code',
-  status: 'working',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
+const started: Session = { ...workingSession, title: 'Hi', agent: 'Claude Code' };
 
 const MODELS: Record<string, ModelChoice[]> = {
   OpenCode: [{ id: 'anthropic/claude-sonnet-5-5', name: 'Claude Sonnet 5.5', efforts: [] }],

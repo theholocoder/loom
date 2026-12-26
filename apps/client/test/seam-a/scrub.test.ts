@@ -17,6 +17,7 @@ describe('what Loom sends Sentry, made safe to send', () => {
     ['a `~` path', 'no such folder ~/code/secret', 'no such folder <path>'],
     ['a Windows path', "ENOENT: no such file or directory, open 'C:\\Users\\Erin\\code\\x.txt'", 'ENOENT: no such file or directory, open "<redacted>"'],
     ['a bare Windows path', 'could not remove C:\\Users\\Erin\\code\\x', 'could not remove <path>'],
+    ['a Windows path with a space in it', 'open D:\\My Projects\\acme\\plan.go: denied', 'open <path> <path>: denied'],
     ['a URL', 'could not fetch https://gitlab.acme.example/team/repo/-/merge_requests/3', 'could not fetch <url>'],
     ['an email address', 'commit by erin@acme.example failed', 'commit by <email> failed'],
     ['nothing in a version', 'loom@0.1.0 crashed', 'loom@0.1.0 crashed'],
@@ -38,7 +39,8 @@ describe('what Loom sends Sentry, made safe to send', () => {
   });
 
   it('takes the Windows home folder and names out, whatever their case', () => {
-    expect(scrubText('C:\\users\\erin\\AppData\\Local\\Programs\\Loom', windows)).toBe('~\\AppData\\Local\\Programs\\Loom');
+    expect(scrubText('C:\\users\\erin\\AppData\\Local\\Programs\\Loom', windows)).toBe('<path>');
+    expect(scrubMessage('open C:\\Users\\Erin\\code\\acme-billing\\plan.go: Access is denied.', windows)).toBe('open <path>: Access is denied.');
     expect(scrubText('on DESKTOP-42 as erin', windows)).toBe('on <host> as <user>');
   });
 

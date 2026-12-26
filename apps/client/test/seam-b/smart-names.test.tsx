@@ -2,24 +2,16 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { EnvironmentStatus, ModelChoice, Project, Session, SmartNamesSettings } from '../../src/shared/api';
+import type { EnvironmentStatus, ModelChoice, Session, SmartNamesSettings } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { startNewSession } from './new-session';
 import { settingsPage } from './settings-page';
 import { FakeMain } from './fake-main';
 import { typeIn } from './prompt';
+import { billingApi, workingSession } from './fixtures';
 
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
 const branches = { defaultBase: { name: 'main', remote: true }, bases: [{ name: 'main', remote: true }], existing: [], worktrees: [] };
 const native: EnvironmentStatus = { id: 'native', label: 'Native', state: 'connected', agents: [{ name: 'OpenCode', state: 'ready', checking: false }] };
 const HAIKU = 'anthropic/claude-haiku-5-5';
@@ -27,15 +19,10 @@ const MODELS: ModelChoice[] = [{ id: HAIKU, name: 'Claude Haiku 5.5', efforts: [
 const ON: SmartNamesSettings = { on: true, agent: 'OpenCode', model: HAIKU };
 
 const naming: Session = {
+  ...workingSession,
   id: 9,
-  projectId: 1,
   title: 'the login page redirects to itself',
   workingCopy: { kind: 'worktree', path: '' },
-  agent: 'OpenCode',
-  status: 'working',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
   setup: {
     steps: [
       { kind: 'name', state: 'running' },
@@ -48,7 +35,7 @@ const naming: Session = {
 
 function renderApp(smartNames: SmartNamesSettings) {
   const main: FakeMain = new FakeMain(
-    { projects: [project], environments: [native], settings: { ...DEFAULT_SETTINGS, smartNames } },
+    { projects: [billingApi], environments: [native], settings: { ...DEFAULT_SETTINGS, smartNames } },
     {
       'projects.branches': () => branches,
       'projects.models': () => MODELS,

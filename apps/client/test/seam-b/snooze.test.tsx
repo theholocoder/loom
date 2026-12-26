@@ -2,13 +2,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
-import type { Project, Session, Settings } from '../../src/shared/api';
+import type { Session, Settings } from '../../src/shared/api';
 import { Dates, ownLocale } from '../../src/shared/dates';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { FakeMain } from './fake-main';
+import { loom, sessionAnHourOld, NOW, HOUR } from './fixtures';
 
-const NOW = new Date(2026, 10, 11, 10, 42).getTime();
-const HOUR = 3_600_000;
 const clock = (hours: number, minutes: number) => new Dates(ownLocale()).time(new Date(2026, 0, 1, hours, minutes).getTime());
 
 beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: NOW }));
@@ -16,34 +15,6 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
-
-const loom: Project = {
-  id: 1,
-  name: 'loom',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/loom' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'theholocoder/loom' },
-};
-
-let nextId = 1;
-function session(change: Partial<Session> = {}): Session {
-  const id = nextId++;
-  return {
-    id,
-    projectId: loom.id,
-    title: `Session ${id}`,
-    workingCopy: { kind: 'checkout', path: '/home/dev/loom' },
-    agent: 'OpenCode',
-    status: 'waiting',
-    waitingReason: 'finished',
-    unread: false,
-    createdAt: NOW - HOUR,
-    updatedAt: NOW - 60_000,
-    ...change,
-  };
-}
 
 function renderApp(sessions: Session[], settings: Partial<Settings> = {}) {
   const main = new FakeMain({ projects: [loom], sessions, settings: { ...DEFAULT_SETTINGS, ...settings } }, { 'settings.systemLocale': () => 'en-US' });
@@ -73,7 +44,7 @@ describe('snoozing a Session from its Inbox row', () => {
     ['Tomorrow', new Date(2026, 10, 12, 9, 0).getTime()],
     ['Next week', new Date(2026, 10, 16, 9, 0).getTime()],
   ])('snoozes for %s', async (label, until) => {
-    const later = session({ title: 'Later' });
+    const later = sessionAnHourOld({ title: 'Later' });
     const main = renderApp([later]);
     fireEvent.click(within(openMenu('Later')).getByRole('menuitem', { name: label }));
     await waitFor(() => expect(main.calls('sessions.snooze')).toEqual([{ id: later.id, until }]));
@@ -82,14 +53,14 @@ describe('snoozing a Session from its Inbox row', () => {
 
   it('snoozes on a Monday until the Monday after', async () => {
     vi.setSystemTime(new Date(2026, 10, 16, 8, 0));
-    const later = session({ title: 'Later' });
+    const later = sessionAnHourOld({ title: 'Later' });
     const main = renderApp([later]);
     fireEvent.click(within(openMenu('Later')).getByRole('menuitem', { name: 'Next week' }));
     await waitFor(() => expect(main.calls('sessions.snooze')).toEqual([{ id: later.id, until: new Date(2026, 10, 23, 9, 0).getTime() }]));
   });
 
   it('snoozes until a date and time picked', async () => {
-    const later = session({ title: 'Later' });
+    const later = sessionAnHourOld({ title: 'Later' });
     const main = renderApp([later], { dateFormat: 'en-US', hourCycle: '12h' });
     fireEvent.click(within(openMenu('Later')).getByRole('menuitem', { name: 'Custom…' }));
     const custom = screen.getByRole('dialog', { name: 'Snooze' });
@@ -102,7 +73,7 @@ describe('snoozing a Session from its Inbox row', () => {
   });
 
   it('asks for the date and time in the regional format picked', async () => {
-    const later = session({ title: 'Later' });
+    const later = sessionAnHourOld({ title: 'Later' });
     const main = renderApp([later], { dateFormat: 'fr-FR', hourCycle: '24h' });
     fireEvent.click(within(openMenu('Later')).getByRole('menuitem', { name: 'Custom…' }));
     const custom = screen.getByRole('dialog', { name: 'Snooze' });
@@ -121,7 +92,7 @@ describe('snoozing a Session from its Inbox row', () => {
     ['zh-CN', 'yyyy/mm/dd', '2026/12/03'],
     ['ko-KR', 'yyyy/mm/dd', '2026/12/03'],
   ] as const)('asks for the year first where the %s format writes it first', async (dateFormat, pattern, typed) => {
-    const later = session({ title: 'Later' });
+    const later = sessionAnHourOld({ title: 'Later' });
     const main = renderApp([later], { dateFormat, hourCycle: '24h' });
     const custom = openCustom('Later');
     expect(within(custom).getByLabelText<HTMLInputElement>('Date').placeholder).toBe(pattern);
@@ -135,12 +106,12 @@ describe('snoozing a Session from its Inbox row', () => {
     ['12h', 'h:mm\u202fAM'],
     ['24h', 'hh:mm'],
   ] as const)('shows the %s clock the time is asked on', (hourCycle, pattern) => {
-    renderApp([session({ title: 'Later' })], { dateFormat: 'en-US', hourCycle });
+    renderApp([sessionAnHourOld({ title: 'Later' })], { dateFormat: 'en-US', hourCycle });
     expect(within(openCustom('Later')).getByLabelText<HTMLInputElement>('Time').placeholder).toBe(pattern);
   });
 
   const typeTime = (typed: string) => {
-    renderApp([session({ title: 'Later' })], { dateFormat: 'en-US', hourCycle: '12h' });
+    renderApp([sessionAnHourOld({ title: 'Later' })], { dateFormat: 'en-US', hourCycle: '12h' });
     const custom = openCustom('Later');
     fireEvent.change(within(custom).getByLabelText('Date'), { target: { value: '12/03/2026' } });
     fireEvent.change(within(custom).getByLabelText('Time'), { target: { value: typed } });
@@ -161,7 +132,7 @@ describe('snoozing a Session from its Inbox row', () => {
   });
 
   it('snoozes for a duration given', async () => {
-    const later = session({ title: 'Later' });
+    const later = sessionAnHourOld({ title: 'Later' });
     const main = renderApp([later]);
     fireEvent.click(within(openMenu('Later')).getByRole('menuitem', { name: 'Custom…' }));
     const custom = screen.getByRole('dialog', { name: 'Snooze' });
@@ -173,7 +144,7 @@ describe('snoozing a Session from its Inbox row', () => {
   });
 
   it('will not snooze until a time that has passed, nor for no time at all', () => {
-    const main = renderApp([session({ title: 'Later' })]);
+    const main = renderApp([sessionAnHourOld({ title: 'Later' })]);
     fireEvent.click(within(openMenu('Later')).getByRole('menuitem', { name: 'Custom…' }));
     const custom = screen.getByRole('dialog', { name: 'Snooze' });
     fireEvent.change(within(custom).getByLabelText('Date'), { target: { value: '11/11/2026' } });
@@ -193,9 +164,9 @@ describe('snoozing a Session from its Inbox row', () => {
 describe('a snoozed Session', () => {
   it('leaves the Inbox for the Snoozed section, as the same cards in one list, soonest back first', () => {
     renderApp([
-      session({ title: 'Now' }),
-      session({ title: 'Next week', snoozedUntil: new Date(2026, 10, 16, 9, 0).getTime() }),
-      session({ title: 'Later', snoozedUntil: new Date(2026, 10, 12, 9, 0).getTime(), branch: 'loom/later' }),
+      sessionAnHourOld({ title: 'Now' }),
+      sessionAnHourOld({ title: 'Next week', snoozedUntil: new Date(2026, 10, 16, 9, 0).getTime() }),
+      sessionAnHourOld({ title: 'Later', snoozedUntil: new Date(2026, 10, 12, 9, 0).getTime(), branch: 'loom/later' }),
     ]);
     expect(within(inbox()).getAllByRole('listitem').map((item) => item.getAttribute('aria-label'))).toEqual(['Now']);
     const section = within(inbox()).getByRole('button', { name: 'Snoozed' });
@@ -211,8 +182,8 @@ describe('a snoozed Session', () => {
   });
 
   it('keeps Snoozed collapsed when the viewed Session is snoozed, showing only its card under it', () => {
-    const viewed = session({ title: 'Mine' });
-    const other = session({ title: 'Snoozed before', snoozedUntil: NOW + HOUR });
+    const viewed = sessionAnHourOld({ title: 'Mine' });
+    const other = sessionAnHourOld({ title: 'Snoozed before', snoozedUntil: NOW + HOUR });
     const main = renderApp([viewed, other]);
     fireEvent.click(within(inbox()).getByRole('button', { name: 'Mine' }));
 
@@ -232,7 +203,7 @@ describe('a snoozed Session', () => {
   });
 
   it('is woken from its card, where Snooze was', async () => {
-    const later = session({ title: 'Later', snoozedUntil: NOW + HOUR });
+    const later = sessionAnHourOld({ title: 'Later', snoozedUntil: NOW + HOUR });
     const main = renderApp([later]);
     fireEvent.click(within(inbox()).getByRole('button', { name: 'Snoozed' }));
     const card = within(row('Later'));
@@ -242,14 +213,14 @@ describe('a snoozed Session', () => {
   });
 
   it('is skipped by j and k', () => {
-    renderApp([session({ title: 'First' }), session({ title: 'Later', snoozedUntil: NOW + HOUR, updatedAt: NOW }), session({ title: 'Second', updatedAt: NOW - 120_000 })]);
+    renderApp([sessionAnHourOld({ title: 'First' }), sessionAnHourOld({ title: 'Later', snoozedUntil: NOW + HOUR, updatedAt: NOW }), sessionAnHourOld({ title: 'Second', updatedAt: NOW - 120_000 })]);
     fireEvent.keyDown(document.body, { key: 'j' });
     fireEvent.keyDown(document.body, { key: 'j' });
     expect(within(screen.getByRole('region', { name: 'Session header' })).getByRole('heading').textContent).toBe('Second');
   });
 
   it('says so in its header, where it can be woken now', async () => {
-    const later = session({ title: 'Later', snoozedUntil: NOW + HOUR });
+    const later = sessionAnHourOld({ title: 'Later', snoozedUntil: NOW + HOUR });
     const main = renderApp([later]);
     fireEvent.click(within(inbox()).getByRole('button', { name: 'Snoozed' }));
     fireEvent.click(within(inbox()).getByRole('button', { name: 'Later' }));
@@ -261,7 +232,7 @@ describe('a snoozed Session', () => {
 
   it('keeps its header up to date as time passes', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: NOW });
-    renderApp([session({ title: 'Later', snoozedUntil: new Date(2026, 10, 12, 9, 0).getTime() })]);
+    renderApp([sessionAnHourOld({ title: 'Later', snoozedUntil: new Date(2026, 10, 12, 9, 0).getTime() })]);
     fireEvent.click(within(inbox()).getByRole('button', { name: 'Snoozed' }));
     fireEvent.click(within(inbox()).getByRole('button', { name: 'Later' }));
     const status = () => within(screen.getByRole('region', { name: 'Session header' })).getByRole('status', { name: 'Snoozed' }).textContent;

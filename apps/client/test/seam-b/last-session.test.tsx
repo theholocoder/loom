@@ -5,37 +5,21 @@ import { ApiProvider } from '../../src/renderer/api';
 import type { Project, Session } from '../../src/shared/api';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { FakeMain } from './fake-main';
+import { billingApi, finishedSession } from './fixtures';
 
 afterEach(cleanup);
 
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
-
 const session = (id: number, title: string, more: Partial<Session> = {}): Session => ({
+  ...finishedSession,
   id,
-  projectId: 1,
   title,
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
   ...more,
 });
 
 const fixLogin = session(7, 'Fix login');
 const addExport = session(8, 'Add export');
 
-function start(sessions: Session[], lastSession: number | undefined, projects: Project[] = [project]) {
+function start(sessions: Session[], lastSession: number | undefined, projects: Project[] = [billingApi]) {
   const main = new FakeMain({ projects, sessions, settings: { ...DEFAULT_SETTINGS, lastSession } });
   render(
     <ApiProvider api={main}>
@@ -65,7 +49,7 @@ describe('starting Loom', () => {
   });
 
   it("shows no Session when the last one's Project was Removed", async () => {
-    const other: Project = { ...project, id: 2, name: 'web' };
+    const other: Project = { ...billingApi, id: 2, name: 'web' };
     start([fixLogin, session(8, 'Add export', { projectId: 1, status: 'archived', waitingReason: undefined })], 8, [other]);
     expect(await screen.findByText('No Session selected.')).toBeTruthy();
     expect(header()).toBeNull();

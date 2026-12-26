@@ -3,35 +3,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { ApiProvider } from '../../src/renderer/api';
 import { shellQuoted } from '../../src/renderer/command-line';
-import type { Project, Session, TranscriptItem, UserCommandItem } from '../../src/shared/api';
+import type { Session, TranscriptItem, UserCommandItem } from '../../src/shared/api';
 import { FakeMain } from './fake-main';
 import { promptText, typeIn } from './prompt';
 import { openFromSidebar } from './sidebar';
+import { billingApi, finishedSession } from './fixtures';
 
 afterEach(cleanup);
-
-const project: Project = {
-  id: 1,
-  name: 'billing-api',
-  color: 'blue',
-  defaultAgent: 'OpenCode',
-  branchPrefix: 'loom',
-  checkout: { environmentId: 'native', path: '/home/dev/billing-api' },
-  forge: { state: 'available', checking: false, kind: 'github', repository: 'acme/billing-api' },
-};
-
-const finished: Session = {
-  id: 7,
-  projectId: 1,
-  title: 'Fix the timeout',
-  workingCopy: { kind: 'checkout', path: '/home/dev/billing-api' },
-  agent: 'OpenCode',
-  status: 'waiting',
-  waitingReason: 'finished',
-  unread: false,
-  createdAt: 1,
-  updatedAt: 1,
-};
 
 const ran = (id: number, command: string, more: Partial<UserCommandItem> = {}): UserCommandItem => ({
   kind: 'user-command',
@@ -42,8 +20,8 @@ const ran = (id: number, command: string, more: Partial<UserCommandItem> = {}): 
   ...more,
 });
 
-function open(session: Session = finished, items: TranscriptItem[] = [], handlers: ConstructorParameters<typeof FakeMain>[1] = {}) {
-  const main = new FakeMain({ projects: [project], sessions: [session] }, handlers);
+function open(session: Session = finishedSession, items: TranscriptItem[] = [], handlers: ConstructorParameters<typeof FakeMain>[1] = {}) {
+  const main = new FakeMain({ projects: [billingApi], sessions: [session] }, handlers);
   main.publish('transcript', items, { sessionId: session.id });
   render(
     <ApiProvider api={main}>
@@ -90,7 +68,7 @@ describe("the composer's command line", () => {
   });
 
   it('gives the command back when Loom refuses it', async () => {
-    const { line, prompt } = open(finished, [], {
+    const { line, prompt } = open(finishedSession, [], {
       'sessions.runUserCommand': () => {
         throw new Error('Loom is quitting.');
       },
@@ -104,7 +82,7 @@ describe("the composer's command line", () => {
   });
 
   it("recalls the Session's commands with Up and Down, and gives back what was typed", () => {
-    const { prompt, line } = open(finished, [ran(0, 'git status'), ran(1, 'pnpm test'), ran(2, 'pnpm test')]);
+    const { prompt, line } = open(finishedSession, [ran(0, 'git status'), ran(1, 'pnpm test'), ran(2, 'pnpm test')]);
     press(prompt(), '!');
     typeIn(line(), 'pn');
 
@@ -120,7 +98,7 @@ describe("the composer's command line", () => {
   });
 
   it("completes a file's path without the @, quoted when the shell needs it", async () => {
-    const { composer, prompt, line } = open(finished, [], { 'sessions.files': () => ['src/app.ts', 'docs/my notes.md'] });
+    const { composer, prompt, line } = open(finishedSession, [], { 'sessions.files': () => ['src/app.ts', 'docs/my notes.md'] });
     press(prompt(), '!');
     typeIn(line(), 'cat @app');
     await composer.findByRole('option', { name: 'src/app.ts' });
@@ -134,7 +112,7 @@ describe("the composer's command line", () => {
   });
 
   it('offers no Subagent, even once a message listed them', async () => {
-    const { composer, prompt, line } = open(finished, [], { 'sessions.files': () => ['README.md'], 'sessions.subagentTypes': () => [{ name: 'reviewer', mention: '@reviewer' }] });
+    const { composer, prompt, line } = open(finishedSession, [], { 'sessions.files': () => ['README.md'], 'sessions.subagentTypes': () => [{ name: 'reviewer', mention: '@reviewer' }] });
     typeIn(prompt(), '@re');
     await composer.findByRole('option', { name: '@reviewer' });
     typeIn(prompt(), '');
@@ -148,7 +126,7 @@ describe("the composer's command line", () => {
 
   it('never turns a message typed since into a command when Loom refuses the last one', async () => {
     let refuse = () => {};
-    const { prompt, line, composer } = open(finished, [], {
+    const { prompt, line, composer } = open(finishedSession, [], {
       'sessions.runUserCommand': () => new Promise<void>((_, reject) => (refuse = () => reject(new Error('Loom is quitting.')))),
     });
     press(prompt(), '!');
@@ -164,7 +142,7 @@ describe("the composer's command line", () => {
   });
 
   it('leaves the answer to a question as typed, even one starting with !', () => {
-    const { composer } = open({ ...finished, waitingReason: 'question' }, [
+    const { composer } = open({ ...finishedSession, waitingReason: 'question' }, [
       { kind: 'question', id: 0, message: 'Which pattern should be ignored?', state: 'asked', fields: [{ key: 'q0', type: 'text', title: 'Pattern', required: false }] },
     ]);
 
@@ -180,13 +158,13 @@ describe("the composer's command line", () => {
   });
 
   it("can't run before the worktree is ready, and stays text in an archived Session", () => {
-    const { composer, prompt, line } = open({ ...finished, status: 'working', waitingReason: undefined, setup: { steps: [{ kind: 'script', state: 'running' }, { kind: 'agent', state: 'waiting' }] } });
+    const { composer, prompt, line } = open({ ...finishedSession, status: 'working', waitingReason: undefined, setup: { steps: [{ kind: 'script', state: 'running' }, { kind: 'agent', state: 'waiting' }] } });
     press(prompt(), '!');
     typeIn(line(), 'ls');
     expect((composer.getByRole('button', { name: 'Run' }) as HTMLButtonElement).disabled).toBe(true);
     cleanup();
 
-    const archived = open({ ...finished, status: 'archived', waitingReason: undefined });
+    const archived = open({ ...finishedSession, status: 'archived', waitingReason: undefined });
     press(archived.prompt(), '!');
     expect(archived.composer.queryByRole('textbox', { name: 'Command' })).toBeNull();
   });
@@ -194,7 +172,7 @@ describe("the composer's command line", () => {
 
 describe("a User command's card", () => {
   it('says its result goes with the next message, and can be excluded, sent alone or run again', async () => {
-    const { main } = open(finished, [ran(0, 'pnpm test', { ended: { outcome: { kind: 'exited', exitCode: 1 }, delivery: 'held' } })]);
+    const { main } = open(finishedSession, [ran(0, 'pnpm test', { ended: { outcome: { kind: 'exited', exitCode: 1 }, delivery: 'held' } })]);
     const shown = card('pnpm test');
     expect(shown.getByText('exit code 1')).toBeTruthy();
     expect(shown.getByText('Goes with your next message')).toBeTruthy();
@@ -210,7 +188,7 @@ describe("a User command's card", () => {
 
   it('shows only the end of a long output until unfolded', () => {
     const output = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join('\n');
-    open(finished, [ran(0, 'pnpm build', { output })]);
+    open(finishedSession, [ran(0, 'pnpm build', { output })]);
     const shown = card('pnpm build');
     expect(shown.queryByText(/line 1\n/, { normalizer: (text) => text })).toBeNull();
 
@@ -220,7 +198,7 @@ describe("a User command's card", () => {
   });
 
   it("stops on its own, or with the Session's Stop when the agent isn't running", async () => {
-    const { main, composer } = open({ ...finished, status: 'working', waitingReason: undefined, backgroundOnly: true, runningUserCommands: 1 }, [ran(0, 'pnpm dev', { ended: undefined })]);
+    const { main, composer } = open({ ...finishedSession, status: 'working', waitingReason: undefined, backgroundOnly: true, runningUserCommands: 1 }, [ran(0, 'pnpm dev', { ended: undefined })]);
 
     fireEvent.click(card('pnpm dev').getByRole('button', { name: 'Stop' }));
     fireEvent.click(composer.getByRole('button', { name: 'Stop the running commands' }));
@@ -231,7 +209,7 @@ describe("a User command's card", () => {
   });
 
   it("leaves Continue on the stop before it, and marks the message that carried results", () => {
-    open({ ...finished, waitingReason: 'stopped' }, [
+    open({ ...finishedSession, waitingReason: 'stopped' }, [
       { kind: 'user', id: 0, text: 'Fix it', userCommands: [9, 10] },
       { kind: 'interruption', id: 1, by: 'stop' },
       ran(2, 'git diff'),
