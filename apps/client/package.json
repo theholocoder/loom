@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "node ../../scripts/ensure-electron.mjs && electron-vite dev",
     "build": "electron-vite build",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json --incremental --tsBuildInfoFile node_modules/.cache/tsc/client.tsbuildinfo",
     "test": "vitest run",
     "test:seam-a": "vitest run --project seam-a",
     "test:seam-b": "vitest run --project seam-b",
