@@ -11,6 +11,9 @@ var machine = Machine{Home: "/home/erin", User: "erin", Host: "erins-laptop"}
 
 func TestScrubMessage(t *testing.T) {
 	cases := []struct{ name, message, sent string }{
+		{"single-quoted texts side by side", "renaming 'acme' 'acme-client' ['a','b','c'] failed", `renaming "<redacted>" "<redacted>" ["<redacted>","<redacted>","<redacted>"] failed`},
+		{"a Windows path with a space in it", `open D:\My Projects\acme\plan.go: denied`, "open <path> <path>: denied"},
+		{"a name said several times in a row", "unknown user erin erin erin", "unknown user <user> <user> <user>"},
 		{"a path under the home folder", "open /home/erin/code/billing/main.go: no such file", "open <path>: no such file"},
 		{"a path elsewhere", "stat /srv/code/secret: permission denied", "stat <path>: permission denied"},
 		{"a Windows path", `open C:\Users\Erin\code\x.txt: denied`, "open <path>: denied"},
@@ -31,6 +34,21 @@ func TestScrubMessage(t *testing.T) {
 				t.Errorf("ScrubMessage(%q) = %q, want %q", c.message, got, c.sent)
 			}
 		})
+	}
+}
+
+func TestScrubMessageTakesOutAWindowsPathUnderTheHomeFolder(t *testing.T) {
+	windows := Machine{Home: `C:\Users\Erin`, User: "Erin", Host: "DESKTOP-42"}
+	got := ScrubMessage(`open C:\users\erin\code\acme-billing\plan.go: Access is denied.`, windows)
+	if want := "open <path>: Access is denied."; got != want {
+		t.Errorf("ScrubMessage = %q, want %q", got, want)
+	}
+}
+
+func TestScrubMessageTakesANameOutOnce(t *testing.T) {
+	got := ScrubMessage("unknown user user, not user-2", Machine{User: "user"})
+	if want := "unknown <user> <user>, not user-2"; got != want {
+		t.Errorf("ScrubMessage = %q, want %q", got, want)
 	}
 }
 

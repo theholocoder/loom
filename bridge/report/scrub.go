@@ -19,21 +19,19 @@ var (
 	url = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s'"` + "`" + `<>()]*`)
 	// An address ends in a top-level domain, so `loom@0.1.0` stays.
 	email       = regexp.MustCompile(`(?i)[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b`)
-	windowsPath = regexp.MustCompile(`(?i)(?:\b[a-z]:|\\\\[^\s\\'"` + "`" + `]+)\\[^\s'"` + "`" + `<>|:]*`)
+	windowsPath = regexp.MustCompile(`(?i)(?:\b[a-z]:|~|\\\\[^\s\\'"` + "`" + `]+)\\[^\s'"` + "`" + `<>|:]*`)
 	// An absolute or `~` path: a slash that starts a word.
 	unixPath = regexp.MustCompile(`(^|[\s(=:,\[{])~?/[^\s'"` + "`" + `<>)\]},;:]+`)
 	// Something with slashes in it, which in a message is a path or a branch.
-	relativePath = regexp.MustCompile(`\b[\w.@+-]+(?:/[\w.@+-]+)+/?`)
+	relativePath = regexp.MustCompile(`\b[\w.@+-]+(?:[\\/][\w.@+-]+)+[\\/]?`)
 	// Quoted text. A single quote counts only away from letters, so "isn't" stays.
-	quoted       = regexp.MustCompile(`"[^"\n]*"|` + "`[^`\\n]*`" + `|“[^”\n]*”|‘[^’\n]*’|«[^»\n]*»`)
-	singleQuoted = regexp.MustCompile(`(^|[^\w])'[^'\n]*'([^\w]|$)`)
+	quoted = regexp.MustCompile(`"[^"\n]*"|` + "`[^`\\n]*`" + `|“[^”\n]*”|‘[^’\n]*’|«[^»\n]*»|\B'[^'\n]*'\B`)
 	// A host name, such as a self-hosted Forge's, under the common top-level domains.
 	host = regexp.MustCompile(`(?i)\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|app|ai|co|me|sh|cloud|tech|site|xyz|info|biz|local|lan|internal|intranet|corp|home|example|test|localdomain|eu|de|fr|uk|nl|ch|be|es|it|pt|ca|us|jp|cn|ru|br|in|au|nz|se|no|fi|dk|pl|cz|at|ie|il|kr|tw|sg)\b`)
 )
 
 func ScrubText(text string, machine Machine) string {
 	out := quoted.ReplaceAllLiteralString(text, `"<redacted>"`)
-	out = singleQuoted.ReplaceAllString(out, `${1}"<redacted>"${2}`)
 	if len(machine.Home) > 1 {
 		out = regexp.MustCompile(`(?i)`+regexp.QuoteMeta(machine.Home)).ReplaceAllLiteralString(out, "~")
 	}
@@ -43,7 +41,13 @@ func ScrubText(text string, machine Machine) string {
 	out = unixPath.ReplaceAllString(out, "${1}<path>")
 	for _, name := range []struct{ value, placeholder string }{{machine.User, "<user>"}, {machine.Host, "<host>"}} {
 		if len(name.value) >= 3 {
-			out = regexp.MustCompile(`(?i)(^|[^\w-])`+regexp.QuoteMeta(name.value)+`([^\w-]|$)`).ReplaceAllString(out, "${1}"+name.placeholder+"${2}")
+			wordWithName := regexp.MustCompile(`(?i)[\w-]*` + regexp.QuoteMeta(name.value) + `[\w-]*`)
+			out = wordWithName.ReplaceAllStringFunc(out, func(word string) string {
+				if strings.EqualFold(word, name.value) {
+					return name.placeholder
+				}
+				return word
+			})
 		}
 	}
 	return out
