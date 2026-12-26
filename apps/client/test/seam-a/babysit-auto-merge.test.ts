@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AutoMergeHold } from '../../src/shared/api';
-import { startMain, tempDir, until, waitFor, type Machine, type MainHarness } from './harness';
-import { BRANCH, MINUTE, URLS, babysat, endedCards, graphql, pollNow, ready, sessionOf, type Activity } from './babysit';
+import { ready, startMain, tempDir, until, waitFor, type Machine, type MainHarness } from './harness';
+import { BRANCH, MINUTE, URLS, babysat, endedCards, graphql, pollNow, sessionOf, type Activity } from './babysit';
 
 const timingOut = vi.hoisted(() => ({ merges: 0 }));
 vi.mock('../../src/main/environments/exec', async (original) => {

@@ -1,13 +1,10 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { git, startMain, tempDir, tempMachine, waitFor } from './harness';
-import type { EnvironmentStatus } from '../../src/shared/api';
+import { git, ready, signedIn, startMain, tempDir, tempMachine, waitFor } from './harness';
 import { slashed } from '../../src/shared/paths';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const leftoverErrors = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.filter(([message]) => String(message).includes('leftover worktrees'));
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
 async function withSession(userDataDir?: string, machine = tempMachine()) {
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done.'] }] } });

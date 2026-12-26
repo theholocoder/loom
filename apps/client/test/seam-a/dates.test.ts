@@ -1,24 +1,12 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { dateSettingsOf as dates } from '../../src/shared/dates';
-import { startMain, waitFor } from './harness';
-
-const dirs: string[] = [];
-afterEach(() => {
-  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
-});
-function tempUserData() {
-  const dir = mkdtempSync(join(tmpdir(), 'loom-dates-'));
-  dirs.push(dir);
-  return dir;
-}
+import { startMain, tempDir, waitFor } from './harness';
 
 describe('how dates and times are written', () => {
   it('matches the system until set, and is kept', async () => {
-    const userDataDir = tempUserData();
+    const userDataDir = tempDir('loom-dates-');
     const main = await startMain({ userDataDir });
     expect(dates(await waitFor(main.api, 'settings', () => true))).toEqual({ dateFormat: 'system', hourCycle: 'system' });
 
@@ -33,7 +21,7 @@ describe('how dates and times are written', () => {
   });
 
   it('refuses a format or clock Loom does not offer, setting neither', async () => {
-    const main = await startMain({ userDataDir: tempUserData() });
+    const main = await startMain({ userDataDir: tempDir('loom-dates-') });
     await expect(main.api.invoke('settings.set', { dateFormat: 'xx-YY' as never })).rejects.toThrow('"xx-YY" is not a regional format');
     await expect(main.api.invoke('settings.set', { dateFormat: 'fr-FR', hourCycle: '36h' as never })).rejects.toThrow('"36h" is not a clock');
     expect(dates(await waitFor(main.api, 'settings', () => true))).toEqual({ dateFormat: 'system', hourCycle: 'system' });
@@ -41,7 +29,7 @@ describe('how dates and times are written', () => {
   });
 
   it('falls back to the system when the database holds one Loom no longer offers', async () => {
-    const userDataDir = tempUserData();
+    const userDataDir = tempDir('loom-dates-');
     await (await startMain({ userDataDir })).close();
     const db = new Database(join(userDataDir, 'loom.db'));
     const insert = db.prepare('insert into settings (key, value) values (?, ?)');

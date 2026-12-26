@@ -1,11 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, processEnded, startMain, tempDir, tempMachine, waitFor, type Machine, type OpencodeScript } from './harness';
-import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
+import { git, processEnded, session, signedIn, tempDir, tempMachine, waitFor, withProject, type Machine, type OpencodeScript } from './harness';
+import type { TranscriptItem } from '../../src/shared/api';
 
 const models = [
   { providerID: 'anthropic', id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', context: 200_000 },
@@ -19,17 +16,6 @@ function machineWith(acp: OpencodeScript['acp']): { machine: Machine; checkout: 
   return { machine, checkout: machine.gitClone(origin, 'billing-api') };
 }
 
-async function withProject(machine: Machine, checkout: string) {
-  const main = await startMain({ machine });
-  await waitFor(main.api, 'environments', ready);
-  const project = await main.api.invoke('projects.link', { path: checkout });
-  return { main, project };
-}
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
 const texts = (items: TranscriptItem[]) => items.map((i) => [i.kind, 'text' in i ? i.text : '']);
 
 describe('a new message to an archived Session', () => {

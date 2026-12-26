@@ -2,11 +2,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { afterEach, describe, expect, it } from 'vitest';
-import { processEnded, startMain, tempMachine, until, waitFor, type DockerContainer, type Machine } from './harness';
-import type { EnvironmentStatus, Server, Session } from '../../src/shared/api';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
+import { processEnded, ready, signedIn, startMain, tempMachine, until, waitFor, type DockerContainer, type Machine } from './harness';
+import type { Server, Session } from '../../src/shared/api';
 
 const started: ChildProcess[] = [];
 afterEach(() => {

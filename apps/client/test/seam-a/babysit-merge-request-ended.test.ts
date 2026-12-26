@@ -1,8 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, startMain, tempDir, until, waitFor, type MainHarness } from './harness';
-import { ready, URLS, BRANCH, MINUTE, babysat, sessionOf, graphql, endedCards, pollEnded } from './babysit';
+import { git, ready, startMain, tempDir, until, waitFor, type MainHarness } from './harness';
+import { URLS, BRANCH, MINUTE, babysat, sessionOf, graphql, endedCards, pollEnded } from './babysit';
 
 const sessionNow = async (main: MainHarness, id: number) => sessionOf(await main.api.invoke('sessions.list'), id);
 

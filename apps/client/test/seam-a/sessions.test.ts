@@ -3,34 +3,8 @@ import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
-import { eventually, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
-import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
-
-function machineWith(turns: AcpTurn[]): { machine: Machine; checkout: string } {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });
-  return { machine, checkout: machine.gitRepo('billing-api') };
-}
-
-async function started(machine: Machine, userDataDir?: string) {
-  const main = await startMain({ machine, userDataDir });
-  await waitFor(main.api, 'environments', ready);
-  return main;
-}
-
-async function withProject(machine: Machine, checkout: string, userDataDir?: string) {
-  const main = await started(machine, userDataDir);
-  const project = await main.api.invoke('projects.link', { path: checkout });
-  return { main, project };
-}
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
+import { eventually, machineWith, processEnded, ready, session, signedIn, started, startMain, tempDir, tempMachine, waitFor, withProject } from './harness';
+import type { TranscriptItem } from '../../src/shared/api';
 
 const agentText = (items: TranscriptItem[]) =>
   items
@@ -43,7 +17,7 @@ const settled = (items: TranscriptItem[]) => items.some((i) => i.kind === 'agent
 
 describe('a checkout Session', () => {
   it("streams the agent's reply while Working, then waits as finished", async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Hello', ', world'], hold: 'reply' }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Hello', ', world'], hold: 'reply' }] });
     const { main, project } = await withProject(machine, checkout);
 
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Say hello' });
@@ -66,7 +40,7 @@ describe('a checkout Session', () => {
   });
 
   it('keeps when each message was said: the user sending it, the agent starting it', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Hello'], hold: 'reply' }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Hello'], hold: 'reply' }] });
     const userDataDir = tempDir('loom-sessions-');
     const main = await startMain({ machine, userDataDir, now: 5_000_000 });
     await waitFor(main.api, 'environments', ready);
@@ -91,7 +65,7 @@ describe('a checkout Session', () => {
   });
 
   it('waits on an error, showing the provider error, when the run fails', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Let me'], error: 'Insufficient credits: add more at https://example.com/billing' }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Let me'], error: 'Insufficient credits: add more at https://example.com/billing' }] });
     const { main, project } = await withProject(machine, checkout);
 
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix it' });
@@ -106,7 +80,7 @@ describe('a checkout Session', () => {
   });
 
   it("runs its own opencode acp in the checkout, and stores the agent's ses_ id", async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Done.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Done.'] }] });
     const userDataDir = tempDir('loom-sessions-');
     const { main, project } = await withProject(machine, checkout, userDataDir);
 
@@ -136,7 +110,7 @@ describe('a checkout Session', () => {
   });
 
   it('sends a reply to the same agent conversation, Working again until it settles', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['First answer.'] }, { chunks: ['Second answer.'], hold: 'second' }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['First answer.'] }, { chunks: ['Second answer.'], hold: 'second' }] });
     const { main, project } = await withProject(machine, checkout);
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'First' });
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
@@ -158,7 +132,7 @@ describe('a checkout Session', () => {
   });
 
   it('waits on an error when the agent process exits during a run', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Working on it'], hold: 'never' }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Working on it'], hold: 'never' }] });
     const { main, project } = await withProject(machine, checkout);
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Go' });
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent'), { sessionId: id });
@@ -184,7 +158,7 @@ describe('a checkout Session', () => {
   });
 
   it('is Waiting as interrupted when main starts again after quitting during a run', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Halfway'], hold: 'never' }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Halfway'], hold: 'never' }] });
     const userDataDir = tempDir('loom-sessions-');
     const { main, project } = await withProject(machine, checkout, userDataDir);
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Go' });
@@ -199,7 +173,7 @@ describe('a checkout Session', () => {
 
 describe('Session status for the Inbox', () => {
   it('is unread once it goes Waiting, until the user marks it read, and stays as marked after a restart', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Done.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Done.'] }] });
     const userDataDir = tempDir('loom-sessions-');
     const { main, project } = await withProject(machine, checkout, userDataDir);
 
@@ -219,7 +193,7 @@ describe('Session status for the Inbox', () => {
   });
 
   it('is unread when it comes back interrupted after a restart', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Halfway'], hold: 'never' }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Halfway'], hold: 'never' }] });
     const userDataDir = tempDir('loom-sessions-');
     const { main, project } = await withProject(machine, checkout, userDataDir);
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Go' });
@@ -232,7 +206,7 @@ describe('Session status for the Inbox', () => {
   });
 
   it('is read again once the user replies', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['First.'] }, { chunks: ['Second.'], hold: 'second' }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['First.'] }, { chunks: ['Second.'], hold: 'second' }] });
     const { main, project } = await withProject(machine, checkout);
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'First' });
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.unread));
@@ -244,7 +218,7 @@ describe('Session status for the Inbox', () => {
   });
 
   it("shows its working copy's branch, following it after each turn", async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['First.'] }, { chunks: ['Second.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['First.'] }, { chunks: ['Second.'] }] });
     execFileSync('git', ['-C', checkout, 'checkout', '--quiet', '-b', 'loom/31-mr-button']);
     const { main, project } = await withProject(machine, checkout);
 
@@ -258,7 +232,7 @@ describe('Session status for the Inbox', () => {
   });
 
   it('archives a checkout Session: read, its agent stopped, and kept after a restart', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Done.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Done.'] }] });
     const userDataDir = tempDir('loom-sessions-');
     const { main, project } = await withProject(machine, checkout, userDataDir);
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Go' });
@@ -274,7 +248,7 @@ describe('Session status for the Inbox', () => {
   });
 
   it("isn't marked unread by the user once archived, nor while archiving", async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Done.'] }, { chunks: ['Done.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Done.'] }, { chunks: ['Done.'] }] });
     const { main, project } = await withProject(machine, checkout);
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Go' });
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
@@ -290,7 +264,7 @@ describe('Session status for the Inbox', () => {
   });
 
   it('archives a Working Session, stopping its run', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Working on it'], hold: 'never' }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Working on it'], hold: 'never' }] });
     const { main, project } = await withProject(machine, checkout);
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Go' });
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent'), { sessionId: id });
@@ -386,7 +360,7 @@ describe('Merge requests and links', () => {
   });
 
   it("refuses to ask for a Merge request when the Project's Forge is off", async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Done.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Done.'] }] });
     const { main, project } = await withProject(machine, checkout);
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix it' });
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
@@ -421,7 +395,7 @@ describe('Merge requests and links', () => {
   });
 
   it("says when the Project's Forge hasn't been checked yet", async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Done.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Done.'] }] });
     const userDataDir = tempDir('loom-sessions-');
     const first = await withProject(machine, checkout, userDataDir);
     const { id } = await first.main.api.invoke('sessions.create', { projectId: first.project.id, workingCopy: 'checkout', prompt: 'Go' });
@@ -435,7 +409,7 @@ describe('Merge requests and links', () => {
   });
 
   it("reports a Session's linked issue and Merge request", async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Done.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Done.'] }] });
     const userDataDir = tempDir('loom-sessions-');
     const { main, project } = await withProject(machine, checkout, userDataDir);
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix it' });
@@ -469,20 +443,9 @@ describe('Merge requests and links', () => {
   });
 });
 
-async function processEnded(pid: number): Promise<void> {
-  await eventually(() => {
-    try {
-      process.kill(pid, 0);
-      return undefined;
-    } catch {
-      return true;
-    }
-  });
-}
-
 describe("a Session's transcript", () => {
   it('loses at most about a second of streaming text when main is killed mid-stream', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Hello', ', wor', { hold: 'rest' }, 'ld!'], hold: 'never' }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Hello', ', wor', { hold: 'rest' }, 'ld!'], hold: 'never' }] });
     const { main, project } = await withProject(machine, checkout);
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Say hello' });
     await waitFor(main.api, 'transcript', (items) => agentText(items) === 'Hello, wor', { sessionId: id });
@@ -503,7 +466,7 @@ describe("a Session's transcript", () => {
   });
 
   it('is replayed from the database when main starts again', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Hello', ', world'] }, { error: 'provider overloaded' }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Hello', ', world'] }, { error: 'provider overloaded' }] });
     const userDataDir = tempDir('loom-transcript-');
     const { main, project } = await withProject(machine, checkout, userDataDir);
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Say hello' });
@@ -543,7 +506,7 @@ function savedAgentText(userDataDir: string, sessionId: number): string {
 
 describe('renaming a Session', () => {
   it('gives it the title, trimmed, which a restart keeps, whatever its status', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Done.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Done.'] }] });
     const userDataDir = tempDir('loom-rename-');
     const { main, project } = await withProject(machine, checkout, userDataDir);
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix the login bug' });
@@ -560,7 +523,7 @@ describe('renaming a Session', () => {
   });
 
   it('refuses an empty title, keeping the one it had', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['Done.'] }]);
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Done.'] }] });
     const { main, project } = await withProject(machine, checkout);
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Fix the login bug' });
 

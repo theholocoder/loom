@@ -3,8 +3,8 @@ import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../../src/main/storage/database';
 import { migrations } from '../../src/main/storage/migrations';
-import { startMain, tempDir, waitFor } from './harness';
-import { ready, signedIn, models, machineWith, start, session, waiting } from './usage';
+import { ready, session, signedIn, startMain, tempDir, waitFor } from './harness';
+import { models, machineWith, start, waiting } from './usage';
 
 describe('reported cost', () => {
   it('counts what a failed turn cost, on the turn it was reported with', async () => {

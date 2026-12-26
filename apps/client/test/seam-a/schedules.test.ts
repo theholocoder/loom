@@ -1,9 +1,9 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, onTestFinished } from 'vitest';
-import type { EnvironmentStatus, Session } from '../../src/shared/api';
+import type { Session } from '../../src/shared/api';
 import type { Schedule, ScheduleDraft } from '../../src/shared/schedules';
-import { git, realBridgePath, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type MainHarness } from './harness';
+import { claudeReady, git, ready, realBridgePath, signedIn, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type MainHarness } from './harness';
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
@@ -11,9 +11,6 @@ const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, ho
 const TUESDAY_4PM = at(22, 16);
 const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const claudeReady = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === 'Claude Code')?.state === 'ready';
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 const runsOf = (sessions: Session[], id: number) => sessions.filter((s) => s.scheduleId === id);
 const finishedRuns = (id: number, count: number) => (sessions: Session[]) => runsOf(sessions, id).filter((s) => s.status === 'waiting').length === count;
 

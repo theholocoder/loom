@@ -1,32 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { startMain, tempDir, tempMachine, waitFor, type AcpTurn } from './harness';
-import type { EnvironmentStatus, Session } from '../../src/shared/api';
+import { machineWith, session, startMain, tempDir, waitFor, waitingSession, type AcpTurn } from './harness';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 const HOUR = 3_600_000;
 
-async function waitingSession(turns: AcpTurn[] = [{ chunks: ['Done.'] }], userDataDir?: string) {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });
-  const checkout = machine.gitRepo('billing-api');
-  const main = await startMain({ machine, userDataDir });
-  await waitFor(main.api, 'environments', ready);
-  const project = await main.api.invoke('projects.link', { path: checkout });
-  const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Go' });
-  await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
+async function readSession(turns: AcpTurn[] = [{ chunks: ['Done.'] }], userDataDir?: string) {
+  const { machine, checkout } = machineWith({ turns });
+  const { main, id } = await waitingSession(machine, checkout, { userDataDir });
   await main.api.invoke('sessions.setUnread', { id, unread: false });
   return { main, machine, id };
 }
 
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
-
 describe('a snoozed Session', () => {
   it('is snoozed until the time given, then comes back unread', async () => {
-    const { main, id } = await waitingSession();
+    const { main, id } = await readSession();
     const until = main.clock.now() + HOUR;
 
     await main.api.invoke('sessions.snooze', { id, until });
@@ -40,14 +26,14 @@ describe('a snoozed Session', () => {
   });
 
   it('stops being snoozed when its status changes: the user replies', async () => {
-    const { main, id } = await waitingSession([{ chunks: ['Done.'] }, { chunks: ['Again.'], hold: 'reply' }]);
+    const { main, id } = await readSession([{ chunks: ['Done.'] }, { chunks: ['Again.'], hold: 'reply' }]);
     await main.api.invoke('sessions.snooze', { id, until: main.clock.now() + HOUR });
     await main.api.invoke('sessions.send', { id, prompt: 'More' });
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'working' && s.snoozedUntil === undefined));
   });
 
   it('can be woken now by hand, read as it was', async () => {
-    const { main, id } = await waitingSession();
+    const { main, id } = await readSession();
     await main.api.invoke('sessions.snooze', { id, until: main.clock.now() + HOUR });
     await main.api.invoke('sessions.snooze', { id, until: null });
     await waitFor(main.api, 'sessions', session(id, (s) => s.snoozedUntil === undefined && !s.unread));
@@ -57,7 +43,7 @@ describe('a snoozed Session', () => {
 
   it('stays snoozed after a restart, and comes back at once if its time came while Loom was closed', async () => {
     const userDataDir = tempDir('loom-snooze-');
-    const { main, machine, id } = await waitingSession(undefined, userDataDir);
+    const { main, machine, id } = await readSession(undefined, userDataDir);
     const until = main.clock.now() + HOUR;
     await main.api.invoke('sessions.snooze', { id, until });
     await main.close();
@@ -72,7 +58,7 @@ describe('a snoozed Session', () => {
   });
 
   it('refuses a time that has passed, and a Session that is not Waiting', async () => {
-    const { main, id } = await waitingSession([{ chunks: ['Done.'] }, { chunks: ['Again.'], hold: 'reply' }]);
+    const { main, id } = await readSession([{ chunks: ['Done.'] }, { chunks: ['Again.'], hold: 'reply' }]);
     await expect(main.api.invoke('sessions.snooze', { id, until: main.clock.now() })).rejects.toThrow('A snooze must end in the future.');
     await expect(main.api.invoke('sessions.snooze', { id, until: Number.NaN })).rejects.toThrow('A snooze needs a time to wake at.');
     await main.api.invoke('sessions.send', { id, prompt: 'More' });

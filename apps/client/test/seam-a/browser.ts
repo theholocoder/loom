@@ -3,9 +3,8 @@ import type { ToolItem, TranscriptItem } from '../../src/shared/api';
 import type { PageAction } from '../../src/main/browser/page-action';
 import type { PageFrame } from '../../src/main/browser/page-tree';
 import type { AlertAnswer, Control, PageSize, PickedElement, Point, PointedElement, Rect } from '../../src/shared/browser';
-import { startMain, tempMachine, waitFor, type AcpTurn, type MainHarness } from './harness';
+import { signedIn, startMain, tempMachine, waitFor, type AcpTurn, type MainHarness } from './harness';
 import { DEFAULT_SESSION_PANELS, withPanelAt, type SessionPanels } from '../../src/shared/panels';
-import { signedIn } from './nested-sessions';
 
 export class StandInPage implements Page {
   readonly loaded: string[] = [];

@@ -1,8 +1,5 @@
-import { git, startMain, tempMachine, waitFor, type AcpTurn, type ForgeCli, type ForgeCliScript, type Machine } from './harness';
-import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
+import { git, ready, signedIn, startMain, tempMachine, waitFor, type AcpTurn, type ForgeCli, type ForgeCliScript, type Machine } from './harness';
+import type { TranscriptItem } from '../../src/shared/api';
 
 export const GITHUB = 'https://github.com/theholocoder/loom.git';
 export const GITLAB = 'git@gitlab.example.org:acme/loom.git';
@@ -43,10 +40,5 @@ export async function withSession(machine: Machine, checkout: string, worktree?:
   const { id } = await main.api.invoke('sessions.create', worktree ? { projectId: project.id, workingCopy: 'worktree', existing: { worktree }, prompt } : { projectId: project.id, workingCopy: 'checkout', prompt });
   return { main, id };
 }
-
-export const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
 
 export const cards = (items: TranscriptItem[]) => items.filter((i) => i.kind === 'merge-request');

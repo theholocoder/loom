@@ -1,15 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
+import type { TranscriptItem } from '../../src/shared/api';
 import { continueAfterErrorPrompt } from '../../src/main/sessions/sessions';
-import { realBridgePath, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
+import { claudeReady, realBridgePath, session, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
 
 const windows = process.platform === 'win32';
 const NOW = Date.UTC(2026, 11, 4, 14, 10);
 const RESET = Date.UTC(2026, 11, 4, 16, 25);
 const LIMIT_ERROR = "You've hit your limit · resets 4:25pm (UTC)";
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === 'Claude Code')?.state === 'ready';
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => sessions.some((s) => s.id === id && check(s));
 
 const refusedByLimit = (chunks: AcpTurn['chunks'] = []): AcpTurn => ({
   chunks,
@@ -22,7 +19,7 @@ async function refusedSession(turns: AcpTurn[], resumedTurns?: AcpTurn[], userDa
   machine.installClaude({ version: '2.1.332', signedIn: true, acp: { turns, resumedTurns } });
   const checkout = machine.gitRepo('billing-api');
   const main = await startMain({ machine, now: NOW, userDataDir });
-  await waitFor(main.api, 'environments', ready);
+  await waitFor(main.api, 'environments', claudeReady);
   const project = await main.api.invoke('projects.link', { path: checkout });
   const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', agent: 'Claude Code', prompt: 'Fix the total' });
   await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));

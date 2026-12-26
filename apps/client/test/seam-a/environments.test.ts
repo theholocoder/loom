@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { appVersion, startMain, waitFor } from './harness';
-import type { EnvironmentStatus } from '../../src/shared/api';
+import { appVersion, native, startMain, waitFor } from './harness';
 import { PROTOCOL_VERSION } from '../../src/main/environments/environment';
-
-const native = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native');
 
 // What Go reports for this machine, written out rather than derived from the
 // code under test.

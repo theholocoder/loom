@@ -1,14 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { git, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type Machine, type PermissionToolCall } from './harness';
-import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => sessions.some((s) => s.id === id && check(s));
-const waitingOn = (id: number, reason: Session['waitingReason']) => session(id, (s) => s.status === 'waiting' && s.waitingReason === reason);
-type Approval = Extract<TranscriptItem, { kind: 'approval' }>;
-const approvals = (items: TranscriptItem[]) => items.filter((i): i is Approval => i.kind === 'approval');
+import { approvals, session, signedIn, started, tempDir, tempMachine, until, waitFor, waitingOn, type AcpTurn, type Machine, type PermissionToolCall } from './harness';
+import type { TranscriptItem } from '../../src/shared/api';
 
 function shell(command: string, cwd: string, toolCallId = 'call_sh'): { permission: PermissionToolCall } {
   return { permission: { toolCallId, name: 'shell', title: command, kind: 'execute', locations: [{ path: cwd }], rawInput: { command, cwd } } };
@@ -28,12 +20,6 @@ function machineWith(turns: AcpTurn[] | ((checkout: string) => AcpTurn[])): Setu
   const checkout = machine.gitClone(machine.gitOrigin('billing-api', 'main'), 'billing-api');
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: typeof turns === 'function' ? turns(checkout) : turns } });
   return { machine, checkout };
-}
-
-async function started(machine: Machine, userDataDir?: string) {
-  const main = await startMain({ machine, userDataDir });
-  await waitFor(main.api, 'environments', ready);
-  return main;
 }
 
 async function startSession({ machine, checkout }: Setup, workingCopy: 'checkout' | 'worktree', userDataDir?: string) {

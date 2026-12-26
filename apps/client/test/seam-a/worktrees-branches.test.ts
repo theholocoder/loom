@@ -1,12 +1,12 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, waitFor } from './harness';
-import { machineWithClone, withProject, session, pushedByOthers } from './worktrees';
+import { git, session, waitFor, withProject } from './harness';
+import { machineWithClone, pushedByOthers } from './worktrees';
 
 describe('the branches a worktree Session can start from', () => {
   it("fetches origin, then lists all origin's branches and the local ones as bases, the branches git can still check out, and the other worktrees", async () => {
-    const { machine, origin, checkout } = machineWithClone('trunk');
+    const { machine, origin, checkout } = machineWithClone([], 'trunk');
     pushedByOthers(machine, origin, 'release/1.2');
     pushedByOthers(machine, origin, 'shared');
     git(checkout, 'branch', 'mine');

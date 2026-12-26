@@ -4,25 +4,16 @@
 // here are as recorded from it). A Session is Working while any of them
 // runs, and they are kept, transcripts and all, with the Session.
 import { describe, expect, it } from 'vitest';
-import { appVersion, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness, type OpencodeScript } from './harness';
-import type { EnvironmentStatus, Session, Subagent, TranscriptItem } from '../../src/shared/api';
+import { appVersion, machineWith, ready, session, startMain, tempDir, tempMachine, waitFor, waiting, type AcpTurn, type MainHarness, type OpencodeScript } from './harness';
+import type { Subagent, TranscriptItem } from '../../src/shared/api';
 import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
 import { AcpAdapter, BACKGROUND_RUN_QUIET_MS } from '../../src/main/agents/acp-adapter';
 import type { AgentAdapter } from '../../src/main/agents/adapter';
 import { OPENCODE_ACP } from '../../src/main/agents/opencode';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 const models = [{ providerID: 'opencode', id: 'pulse-free', name: 'Pulse Free' }];
 
 type Chunk = NonNullable<AcpTurn['after']>[number];
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
-const waiting = (reason: string) => (s: Session) => s.status === 'waiting' && s.waitingReason === reason;
-const working = (s: Session) => s.status === 'working';
 
 function childUpdate(child: string, what: Record<string, unknown>, { parent = '$ROOT', depth = 1, title = 'Explore auth' } = {}): Chunk {
   return { notify: { method: 'opencode/session/child_update', params: { rootSessionId: '$ROOT', childSessionId: child, parentSessionId: parent, depth, title, ...what } } };
@@ -50,14 +41,8 @@ function startsSubagent(callId: string, child: string, input: Record<string, unk
 
 const EXPLORE = { agent: 'explore', description: 'Explore auth', prompt: 'Find where sessions are checked.' };
 
-function machineWith(acp: OpencodeScript['acp']) {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.4.2', integrations: signedIn, models, acp });
-  return { machine, checkout: machine.gitRepo('billing-api') };
-}
-
 async function started(acp: OpencodeScript['acp'], { userDataDir, notify = true, adapter }: { userDataDir?: string; notify?: boolean; adapter?: AgentAdapter } = {}) {
-  const { machine, checkout } = machineWith(acp);
+  const { machine, checkout } = machineWith(acp, { version: 'opencode v2.4.2', models });
   const main = await startMain({ machine, userDataDir, adapter });
   await waitFor(main.api, 'environments', ready);
   if (notify) await main.api.invoke('settings.set', { notifications: { finished: true } });

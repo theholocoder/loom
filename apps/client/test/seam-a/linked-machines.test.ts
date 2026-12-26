@@ -1,8 +1,8 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
-import { now, ready, said, signedIn, waiting } from './looms-at-work';
+import { ready, signedIn, startMain, tempDir, tempMachine, waitFor, waitingOn, type AcpTurn, type MainHarness, type Machine } from './harness';
+import { now, said } from './looms-at-work';
 import { InProcessLinks } from './in-process-links';
 import { FakeMain } from '../seam-b/fake-main';
 import type { LoomApi, Project, Session, TranscriptItem } from '../../src/shared/api';
@@ -48,8 +48,8 @@ describe('the Sessions of two linked machines whose ids are the same', () => {
     const local = await start(own.main.ownApi, own.project.id, 'Fix it here');
     const linked = await start(other.main.ownApi, other.project.id, 'Fix it there');
     expect(linked.id).toBe(local.id);
-    await waitFor(own.main.ownApi, 'sessions', waiting(local.id, 'finished'));
-    await waitFor(api, 'sessions', waiting(here(linked.id), 'finished'));
+    await waitFor(own.main.ownApi, 'sessions', waitingOn(local.id, 'finished'));
+    await waitFor(api, 'sessions', waitingOn(here(linked.id), 'finished'));
 
     expect((await api.invoke('sessions.list')).map((s) => [s.id, s.projectId, s.title])).toEqual([
       [local.id, own.project.id, 'Fix it here'],
@@ -68,15 +68,15 @@ describe('the Sessions of two linked machines whose ids are the same', () => {
   it('take prompts, names, pins and archiving on the machine that owns them only', async () => {
     const { own, other, api } = await linkedLooms({ laptop: [{ chunks: ['Local'] }], workstation: [{ chunks: ['Hello'] }, { chunks: ['Again'] }] });
     const local = await start(own.main.ownApi, own.project.id, 'Fix it here');
-    await waitFor(own.main.ownApi, 'sessions', waiting(local.id, 'finished'));
+    await waitFor(own.main.ownApi, 'sessions', waitingOn(local.id, 'finished'));
 
     const linked = await start(api, here(other.project.id), 'Fix it there');
     expect(linked).toMatchObject({ projectId: here(other.project.id), title: 'Fix it there' });
     await waitFor(api, 'transcript', said('Hello'), { sessionId: linked.id });
-    await waitFor(api, 'sessions', waiting(linked.id, 'finished'));
+    await waitFor(api, 'sessions', waitingOn(linked.id, 'finished'));
     await api.invoke('sessions.send', { id: linked.id, prompt: 'And now?' });
     await waitFor(api, 'transcript', said('Again'), { sessionId: linked.id });
-    await waitFor(api, 'sessions', waiting(linked.id, 'finished'));
+    await waitFor(api, 'sessions', waitingOn(linked.id, 'finished'));
     await api.invoke('sessions.rename', { id: linked.id, title: 'Renamed' });
     await api.invoke('sessions.pin', { id: linked.id, pinned: true });
     await api.invoke('sessions.setUnread', { id: linked.id, unread: true });
@@ -91,7 +91,7 @@ describe('the Sessions of two linked machines whose ids are the same', () => {
   it('count the first of two answers, and refuse the second in plain words', async () => {
     const { other, api } = await linkedLooms({ workstation: [{ chunks: [question, 'Thanks'] }] });
     const { id } = await start(other.main.ownApi, other.project.id, 'Add a button');
-    await waitFor(api, 'sessions', waiting(here(id), 'question'));
+    await waitFor(api, 'sessions', waitingOn(here(id), 'question'));
     const card = now(api, 'transcript', { sessionId: here(id) }).find((i) => i.kind === 'question')!;
 
     await api.invoke('sessions.answer', { id: here(id), itemId: card.id, answer: { q0: 'blue' } });
@@ -112,7 +112,7 @@ describe('the Sessions of two linked machines whose ids are the same', () => {
       prompt: 'Read these',
       attachments: [{ name: 'config.yaml', path }, { name: 'empty.txt', data: new Uint8Array() }, { name: 'note.txt', data: new TextEncoder().encode('Hi') }],
     });
-    await waitFor(api, 'sessions', waiting(linked.id, 'finished'));
+    await waitFor(api, 'sessions', waitingOn(linked.id, 'finished'));
 
     const sent = now(api, 'transcript', { sessionId: linked.id })[0] as Extract<TranscriptItem, { kind: 'user' }>;
     expect(sent.attachments!.map(({ name, size }) => [name, size])).toEqual([['config.yaml', long.length], ['empty.txt', 0], ['note.txt', 2]]);
@@ -131,7 +131,7 @@ describe('the Sessions of two linked machines whose ids are the same', () => {
     for (const { main } of [own, other]) await main.ownApi.invoke('settings.set', { notifications: { finished: true } });
 
     const { id } = await start(api, here(other.project.id), 'Fix it');
-    await waitFor(api, 'sessions', waiting(id, 'finished'));
+    await waitFor(api, 'sessions', waitingOn(id, 'finished'));
 
     expect(other.main.notifications).toHaveLength(1);
     expect(own.main.notifications).toEqual([]);
@@ -141,7 +141,7 @@ describe('the Sessions of two linked machines whose ids are the same', () => {
   it.skipIf(process.platform === 'win32')('open Terminals where they run', async () => {
     const { other, api } = await linkedLooms({ workstation: [{ chunks: ['Done'] }] });
     const { id } = await start(api, here(other.project.id), 'Fix it');
-    await waitFor(api, 'sessions', waiting(id, 'finished'));
+    await waitFor(api, 'sessions', waitingOn(id, 'finished'));
 
     const terminal = await api.invoke('terminals.open', { sessionId: id, cols: 80, rows: 24 });
     expect(terminal).toMatchObject({ id: here(1), sessionId: id });

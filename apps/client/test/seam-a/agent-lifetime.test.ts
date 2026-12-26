@@ -1,46 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { processEnded, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine, type OpencodeScript } from './harness';
-import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
+import { machineWith, processEnded, prompts, ready, running, session, startMain, tempDir, waitFor, waiting, withProject, type Machine, type OpencodeScript } from './harness';
+import type { TranscriptItem } from '../../src/shared/api';
 import { CONTINUE_PROMPT, IDLE_STOP_MS } from '../../src/main/sessions/sessions';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
 const models = [
   { providerID: 'opencode', id: 'pulse-free', name: 'Pulse Free' },
   { providerID: 'anthropic', id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
 ];
 
-function machineWith(acp: OpencodeScript['acp']): { machine: Machine; checkout: string } {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, models, acp });
-  return { machine, checkout: machine.gitRepo('billing-api') };
-}
-
-async function withProject(machine: Machine, checkout: string, userDataDir?: string) {
-  const main = await startMain({ machine, userDataDir });
-  await waitFor(main.api, 'environments', ready);
-  const project = await main.api.invoke('projects.link', { path: checkout });
-  return { main, project };
-}
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
-const waiting = (reason: string) => (s: Session) => s.status === 'waiting' && s.waitingReason === reason;
-
 function agentPids(machine: Machine): number[] {
   return [...new Set(machine.acpMessages().map((m) => m.pid))];
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function methods(machine: Machine): string[] {
@@ -50,7 +19,7 @@ function methods(machine: Machine): string[] {
 const texts = (items: TranscriptItem[]) => items.map((i) => [i.kind, 'text' in i ? i.text : 'by' in i ? i.by : '']);
 
 async function finishedSession(acp: OpencodeScript['acp'], userDataDir?: string) {
-  const { machine, checkout } = machineWith(acp);
+  const { machine, checkout } = machineWith(acp, { models });
   const { main, project } = await withProject(machine, checkout, userDataDir);
   const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'First' });
   await waitFor(main.api, 'sessions', session(id, waiting('finished')));
@@ -63,7 +32,7 @@ describe("a Session's agent process", () => {
     const [pid] = agentPids(machine);
 
     await main.elapse(IDLE_STOP_MS - 1);
-    expect(alive(pid!)).toBe(true);
+    expect(running(pid!)).toBe(true);
 
     await main.elapse(1);
     await processEnded(pid!);
@@ -142,14 +111,14 @@ describe("a Session's agent process", () => {
     await main.elapse(IDLE_STOP_MS / 2);
     await main.api.invoke('sessions.setModel', { id, model: 'anthropic/claude-sonnet-5-5' });
     await main.elapse(IDLE_STOP_MS - 1);
-    expect(alive(pid!)).toBe(true);
+    expect(running(pid!)).toBe(true);
 
     await main.elapse(1);
     await processEnded(pid!);
   });
 
   it('is never stopped while the Session is Working', async () => {
-    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Busy'], hold: 'long' }] });
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Busy'], hold: 'long' }] }, { models });
     const { main, project } = await withProject(machine, checkout);
     // Not long enough to be stuck: that's a Working Session gone quiet.
     await main.api.invoke('settings.set', { stuckAfterMinutes: 60 });
@@ -159,27 +128,27 @@ describe("a Session's agent process", () => {
     await main.elapse(2 * IDLE_STOP_MS);
 
     expect((await main.api.invoke('sessions.list')).find((s) => s.id === id)).toMatchObject({ status: 'working' });
-    expect(alive(agentPids(machine)[0]!)).toBe(true);
+    expect(running(agentPids(machine)[0]!)).toBe(true);
     machine.release('long');
     await waitFor(main.api, 'sessions', session(id, waiting('finished')));
   });
 
   it('is not stopped while the agent waits on a question, and is once the Session has waited 10 minutes after it', async () => {
     const question = { message: 'Which one?', requestedSchema: { type: 'object', properties: { pick: { type: 'string', title: 'Pick' } } } };
-    const { machine, checkout } = machineWith({ turns: [{ chunks: [{ elicit: question }, 'Thanks.'] }] });
+    const { machine, checkout } = machineWith({ turns: [{ chunks: [{ elicit: question }, 'Thanks.'] }] }, { models });
     const { main, project } = await withProject(machine, checkout);
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Go' });
     await waitFor(main.api, 'sessions', session(id, waiting('question')));
     const [pid] = agentPids(machine);
 
     await main.elapse(2 * IDLE_STOP_MS);
-    expect(alive(pid!)).toBe(true);
+    expect(running(pid!)).toBe(true);
     const items = await waitFor(main.api, 'transcript', (list) => list.some((i) => i.kind === 'question'), { sessionId: id });
     await main.api.invoke('sessions.answer', { id, itemId: items.find((i) => i.kind === 'question')!.id, answer: { pick: 'this' } });
     await waitFor(main.api, 'sessions', session(id, waiting('finished')));
 
     await main.elapse(IDLE_STOP_MS - 1);
-    expect(alive(pid!)).toBe(true);
+    expect(running(pid!)).toBe(true);
     await main.elapse(1);
     await processEnded(pid!);
   });
@@ -187,7 +156,7 @@ describe("a Session's agent process", () => {
 
 describe('a run in flight when Loom quit', () => {
   it('comes back Waiting as interrupted, starting nothing, and Continue resumes the conversation and has the agent go on', async () => {
-    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Halfway'], hold: 'never' }], resumedTurns: [{ chunks: ['Carrying on.'] }] });
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Halfway'], hold: 'never' }], resumedTurns: [{ chunks: ['Carrying on.'] }] }, { models });
     const userDataDir = tempDir('loom-lifetime-');
     const { main, project } = await withProject(machine, checkout, userDataDir);
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Go' });
@@ -231,14 +200,8 @@ describe('a run in flight when Loom quit', () => {
 });
 
 describe('a run that ended early', () => {
-  const prompts = (machine: Machine) =>
-    machine
-      .acpMessages()
-      .filter((m) => m.message.method === 'session/prompt')
-      .map((m) => (m.message.params?.prompt as Array<{ text: string }>)[0]!.text);
-
   it('goes on when Stopped: Continue has the agent carry on where it was stopped', async () => {
-    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Halfway'], hold: 'never' }, { chunks: ['Carrying on.'] }] });
+    const { machine, checkout } = machineWith({ turns: [{ chunks: ['Halfway'], hold: 'never' }, { chunks: ['Carrying on.'] }] }, { models });
     const { main, project } = await withProject(machine, checkout);
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Go' });
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent'), { sessionId: id });

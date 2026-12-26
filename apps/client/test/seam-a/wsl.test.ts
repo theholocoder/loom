@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { appVersion, launched, realBridgePath, startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
+import { appVersion, launched, realBridgePath, signedIn, startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
 import type { EnvironmentStatus, Session } from '../../src/shared/api';
 
 const unix = describe.skipIf(process.platform === 'win32');
@@ -184,7 +184,7 @@ unix('a Project checked out in a WSL distro', () => {
   it("has its worktree Sessions work in the distro's ~/loom/worktrees and /tmp, with nothing else of Loom's in the distro", async () => {
     const machine = tempMachine();
     machine.installWsl(['Ubuntu']);
-    machine.installOpencode({ version: 'opencode v2.1.4', integrations: [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }], acp: { turns: [{ chunks: ['Done.'] }] } });
+    machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done.'] }] } });
     const checkout = machine.gitClone(machine.gitOrigin('billing-api', 'main'), 'billing-api');
     const userDataDir = tempDir('loom-wsl-');
     const main = await startMain({ machine, userDataDir });
@@ -207,7 +207,7 @@ unix('a Project checked out in a WSL distro', () => {
   it('opens in the editor run in the distro, or in a Windows-only one with the path Windows shows for it', async () => {
     const machine = tempMachine();
     machine.installWsl(['Ubuntu']);
-    machine.installOpencode({ version: 'opencode v2.1.4', integrations: [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }], acp: { turns: [{ chunks: ['Done.'] }] } });
+    machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: ['Done.'] }] } });
     machine.installEditor('code');
     machine.installEditor('notepad.exe');
     const checkout = machine.gitRepo('billing-api');

@@ -6,8 +6,8 @@ import { saysNoRepository } from '../../src/main/projects/git-repositories';
 import { Projects } from '../../src/main/projects/projects';
 import { openDatabase } from '../../src/main/storage/database';
 import { DEFAULT_SESSION_PANELS, panelsIn } from '../../src/shared/panels';
-import { git, ManualClock, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
-import { loomTool, session, signedIn, started, startSession, toolOutputs, withNestedSessions } from './nested-sessions';
+import { git, ManualClock, session, signedIn, started, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
+import { loomTool, startSession, toolOutputs, withNestedSessions } from './nested-sessions';
 
 function machineWith(turns: AcpTurn[] = [{ chunks: ['Done.'] }]): { machine: Machine; path: string } {
   const machine = tempMachine();

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { eventually, processEnded, startMain, tempDir, tempMachine, waitFor, type AcpMessage, type AcpTurn, type ClaudeAcpMessage, type Machine, type OpencodeScript } from './harness';
+import { claudeReady, eventually, processEnded, session, signedIn, started, startMain, tempDir, tempMachine, waitFor, type AcpMessage, type AcpTurn, type ClaudeAcpMessage, type Machine, type OpencodeScript } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
 import { DELEGATION_INSTRUCTIONS_MAX } from '../../src/shared/nested-sessions';
 import { DELEGATION_INSTRUCTIONS } from '../../src/main/sessions/delegation-instructions';
 import { TOOL_CALL_TIMEOUT_MS } from '../../src/main/sessions/nested-session-tools';
-import { DEFAULT_INSTRUCTIONS, signedIn, mcpEnv, session, started, startSession, turnDone, parentMachine, withNestedSessions } from './nested-sessions';
+import { DEFAULT_INSTRUCTIONS, delegates, mcpEnv, startSession, turnDone, parentMachine, withNestedSessions } from './nested-sessions';
 
 const windows = process.platform === 'win32';
 
@@ -65,7 +65,6 @@ describe('the Nested sessions experiment', () => {
 describe('switching the experiment', () => {
   const pids = (machine: Machine) => [...new Set(machine.acpMessages().map((m) => m.pid))];
   const opened = (machine: Machine) => machine.acpMessages().filter((m) => ['session/new', 'session/resume', 'session/load'].includes(m.message.method!));
-  const delegates = (m: AcpMessage) => mcpEnv(m).some((v) => v.name === 'LOOM_NESTED_SESSIONS');
 
   it("restarts an idle agent at once on the same conversation, with the tools and instructions, keeping its working copy, branch and Approval mode", async () => {
     const { machine, checkout } = machineWith([{ chunks: ['On it.'] }], { resumedTurns: [{ chunks: [{ loomTool: { name: 'list_sessions' } }, 'Delegating now.'] }] });
@@ -212,7 +211,7 @@ describe.skipIf(windows)('Nested sessions on Claude Code', () => {
     const checkout = machine.gitClone(machine.gitOrigin('billing-api', 'main'), 'billing-api');
     machine.installClaude({ version: '2.1.332', signedIn: true, acp: { turns: [{ chunks: ['On it.'] }, { chunks: ['On it.'] }] } });
     const main = await startMain({ machine, userDataDir: tempDir('loom-user-data-') });
-    await waitFor(main.api, 'environments', (envs) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === 'Claude Code')?.state === 'ready');
+    await waitFor(main.api, 'environments', claudeReady);
     await main.api.invoke('settings.set', { nestedSessions: true });
     await main.api.invoke('settings.set', { browser: false, delegationInstructions: 'Écris la spécification d’abord.' });
     const project = await main.api.invoke('projects.link', { path: checkout });

@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { eventually, git, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type ForgeCliScript, type Machine } from './harness';
-import type { EnvironmentStatus, Issue, Session } from '../../src/shared/api';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
+import { eventually, git, session, signedIn, startMain, tempDir, tempMachine, waitFor, withProject, type AcpTurn, type ForgeCliScript } from './harness';
+import type { Issue } from '../../src/shared/api';
 
 const loginBug: Issue = {
   number: 31,
@@ -14,24 +11,12 @@ const loginBug: Issue = {
 const darkMode: Issue = { number: 7, title: 'Dark mode', body: 'Assigned to someone else.', url: 'https://github.com/theholocoder/loom/issues/7' };
 const issues: ForgeCliScript['issues'] = [loginBug, darkMode];
 
-async function withProject(machine: Machine, checkout: string, userDataDir?: string) {
-  const main = await startMain({ machine, userDataDir });
-  await waitFor(main.api, 'environments', ready);
-  const project = await main.api.invoke('projects.link', { path: checkout });
-  return { main, project };
-}
-
 function machineOn(cli: 'gh' | 'glab', origin: string, turns: AcpTurn[] = [{ chunks: ['On it.'] }]) {
   const machine = tempMachine();
   machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });
   machine.installForgeCli(cli, { signedInHosts: [cli === 'gh' ? 'github.com' : 'gitlab.example.org'], issues });
   return { machine, checkout: machine.gitRepo('loom', { origin }) };
 }
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
 
 describe('the issue picker', () => {
   it("lists any open issue on a GitHub Project's repository, and searches them", async () => {

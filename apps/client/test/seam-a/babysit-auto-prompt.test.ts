@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { startMain, tempDir, waitFor, type MainHarness } from './harness';
+import { prompts, ready, startMain, tempDir, waitFor, type MainHarness } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
-import { ready, URLS, QUIET_WINDOW, type Activity, babysat, sessionOf, cardsOf, nextCard, pollNow, prompts } from './babysit';
+import { URLS, QUIET_WINDOW, type Activity, babysat, sessionOf, cardsOf, nextCard, pollNow } from './babysit';
 
 describe('Send to agent', () => {
   it('sends one message with everything on the card, and only once', async () => {

@@ -1,20 +1,11 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { processEnded, startMain, tempMachine, until, waitFor, type MainHarness, type Machine } from './harness';
+import { processEnded, ready, session, startMain, until, waitFor, type MainHarness, type Machine } from './harness';
+import { machineWithClone } from './worktrees';
 import { loomTool, parentMachine, startSession, toolOutputs, turnDone, withNestedSessions } from './nested-sessions';
-import type { EnvironmentStatus, Session, SessionSetup } from '../../src/shared/api';
+import type { SessionSetup } from '../../src/shared/api';
 import { WORKTREE_SCRIPT_MAX } from '../../src/shared/worktree-script';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
-
-function machineWithClone(): { machine: Machine; checkout: string } {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [] } });
-  const origin = machine.gitOrigin('billing-api');
-  return { machine, checkout: machine.gitClone(origin, 'billing-api') };
-}
 
 async function withScript(script: string | undefined) {
   const { machine, checkout } = machineWithClone();
@@ -24,11 +15,6 @@ async function withScript(script: string | undefined) {
   const project = script === undefined ? linked : await main.api.invoke('projects.edit', { id: linked.id, worktreeScript: script });
   return { machine, checkout, main, project };
 }
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
 
 function recordSetups(main: MainHarness, id: () => number | undefined): () => Array<SessionSetup | undefined> {
   const seen: Array<SessionSetup | undefined> = [];

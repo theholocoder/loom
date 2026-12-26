@@ -1,22 +1,15 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, tempMachine, until, waitFor, type AcpMessage, type AcpTurn, type MainHarness, type Machine } from './harness';
+import { git, session, signedIn, tempMachine, until, waitFor, type AcpTurn, type MainHarness } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
-import { signedIn, session, loomTool, mcpEnv, startSession, parentMachine, withNestedSessions } from './nested-sessions';
+import { delegates, elsewhere, loomTool, promptsTo, startSession, parentMachine, textOf, withNestedSessions } from './nested-sessions';
 
 describe('Nested session notifications', () => {
-  const textOf = (m: AcpMessage) => (m.message.params!.prompt as Array<{ text?: string }>).map((block) => block.text ?? '').join('');
-  const promptsTo = (machine: Machine, first: string) => {
-    const prompts = machine.acpMessages().filter((m) => m.message.method === 'session/prompt');
-    const pid = prompts.find((m) => textOf(m).includes(first))!.pid;
-    return prompts.filter((m) => m.pid === pid).map(textOf);
-  };
   const said = (main: MainHarness, id: number, text: string) => waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent' && i.text === text), { sessionId: id });
   const prompted = (items: TranscriptItem[]) => items.flatMap((i) => (i.kind === 'user' ? [{ text: i.text, ...(i.notifications && { notifications: i.notifications }) }] : []));
   const HEADING = 'Nested session notification from Loom, not a message from the user:';
   const OPENING = ['session/new', 'session/resume', 'session/load'];
-  const delegates = (m: AcpMessage) => mcpEnv(m).some((v) => v.name === 'LOOM_NESTED_SESSIONS');
 
   it("are held while the Parent session works and sent together once its run ends, as Loom's prompt, out of its conversation and queue but for a label", async () => {
     const { machine, checkout } = parentMachine(
@@ -79,7 +72,6 @@ describe('Nested session notifications', () => {
 
   it('tell the Parent session when one of its Nested sessions finishes, fails, asks a question, is held on an Approval request or gets a message from the user, with what it said', async () => {
     const question = { elicit: { message: 'Which currency?', toolCallId: 'call_q', requestedSchema: { type: 'object', properties: { q0: { type: 'string', title: 'Currency' } }, required: [] } } };
-    const elsewhere = { permission: { toolCallId: 'call_w', name: 'write', title: '/etc/hosts', kind: 'edit', locations: [{ path: '/etc/hosts' }], rawInput: { path: '/etc/hosts', content: 'hi\n' } } };
     const { machine, checkout } = parentMachine(
       {
         prompt: 'Redesign the checkout',

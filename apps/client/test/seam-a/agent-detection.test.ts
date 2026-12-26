@@ -1,10 +1,9 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { exec, isNotFound } from '../../src/main/environments/exec';
 import type { Agent } from '../../src/main/agents/registry';
-import { Machine, startMain, tempMachine, waitFor } from './harness';
+import { Machine, native, startMain, tempMachine, waitFor } from './harness';
 import type { EnvironmentStatus } from '../../src/shared/api';
 
-const native = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native');
 const openCode = (envs: EnvironmentStatus[]) => native(envs)?.agents?.find((a) => a.name === 'OpenCode');
 const checked = (envs: EnvironmentStatus[]) => {
   const agents = native(envs)?.agents;

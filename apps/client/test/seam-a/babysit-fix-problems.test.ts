@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { eventually, waitFor, type Machine, type MainHarness } from './harness';
-import { babysat, cardsOf, nextCard, pollNow, QUIET_WINDOW, sessionOf, URLS, type Activity, prompts } from './babysit';
+import { eventually, prompts, waitFor, type Machine, type MainHarness } from './harness';
+import { babysat, cardsOf, nextCard, pollNow, QUIET_WINDOW, sessionOf, URLS, type Activity } from './babysit';
 
 const promptAfter = (machine: Machine, count: number) => eventually(() => prompts(machine)[count]);
 const now = async (main: MainHarness, id: number) => sessionOf(await main.api.invoke('sessions.list'), id);

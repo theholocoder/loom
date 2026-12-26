@@ -3,8 +3,8 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { nameOnMachine, idOnMachine } from '../../src/shared/machine-ids';
 import type { CloneElsewhere, CloneElsewhereParams } from '../../src/shared/clones';
-import { git, tempDir, tempMachine, until, waitFor } from './harness';
-import { now, said, waiting } from './looms-at-work';
+import { git, tempDir, tempMachine, until, waitFor, waitingOn } from './harness';
+import { now, said } from './looms-at-work';
 import { link, loom, type RunningLoom } from './two-looms';
 
 const look = { name: 'App', color: 'yellow', branchPrefix: 'loom/' } as const;
@@ -71,7 +71,7 @@ describe('a Project missing on a linked machine', () => {
     const [done] = await waitFor(api, 'clones', only('started'));
     const id = (done as { sessionId: number }).sessionId;
     await waitFor(api, 'transcript', said('Done there'), { sessionId: id });
-    await waitFor(api, 'sessions', waiting(id, 'finished'));
+    await waitFor(api, 'sessions', waitingOn(id, 'finished'));
 
     const cloned = (await workstation.ownApi.invoke('projects.list')).find(({ checkout }) => checkout.path === folder.replaceAll('\\', '/'))!;
     expect(cloned).toMatchObject({ name: 'The app', color: 'yellow', branchPrefix: 'loic' });

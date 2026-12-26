@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { git, until, waitFor, type Machine } from './harness';
-import { GITHUB, GITLAB, pr, mr, machineOn, withSession, session, cards } from './merge-requests';
+import { git, session, until, waitFor, type Machine } from './harness';
+import { GITHUB, GITLAB, pr, mr, machineOn, withSession, cards } from './merge-requests';
 
 describe('a branch pushed under another name', () => {
   const track = (checkout: string, upstream: string) => {

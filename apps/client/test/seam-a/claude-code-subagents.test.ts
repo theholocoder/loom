@@ -12,8 +12,8 @@ import { BACKGROUND_RUN_QUIET_MS } from '../../src/main/agents/acp-adapter';
 import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
 import { openDatabase } from '../../src/main/storage/database';
 import { migrations } from '../../src/main/storage/migrations';
-import type { EnvironmentStatus, Session, Subagent, TranscriptItem } from '../../src/shared/api';
-import { eventually, processEnded, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness } from './harness';
+import type { Session, Subagent, TranscriptItem } from '../../src/shared/api';
+import { claudeReady, eventually, processEnded, session, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness } from './harness';
 
 const SUBAGENT_PROMPTS_MIGRATION = 28;
 const windows = process.platform === 'win32';
@@ -24,8 +24,6 @@ const MODELS = [
   { value: 'default', name: 'Default (recommended)' },
   { value: 'haiku', name: 'Haiku 5.5' },
 ];
-
-const claudeReady = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.find((a) => a.name === 'Claude Code')?.state === 'ready';
 
 async function started(turns: AcpTurn[], resumedTurns?: AcpTurn[], holdConfig?: string) {
   const machine = tempMachine();
@@ -76,11 +74,6 @@ const inSubagent = (subagent: string, callId: string, { _meta, ...update }: Reco
   session: subagent,
   update: { ...update, _meta: { ..._meta, claudeCode: { ..._meta?.claudeCode, toolName: update.name ?? 'Bash', parentToolUseId: callId } } },
 });
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
 
 const subagentsOf = (main: MainHarness, id: number, check: (subagents: Subagent[]) => boolean) => waitFor(main.api, 'subagents', check, { sessionId: id });
 const transcriptOf = (main: MainHarness, id: number, subagentId: string, check: (items: TranscriptItem[]) => boolean) =>

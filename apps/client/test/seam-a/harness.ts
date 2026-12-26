@@ -13,7 +13,7 @@ import type { PageEngine } from '../../src/main/browser/page';
 import type { Updater } from '../../src/main/updates';
 import type { LinkedLooms } from '../../src/main/machines/linked-looms';
 import type { SqliteDriver } from '../../src/main/storage/sqlite';
-import type { Feedback, LoomApi, TopicArgs, TopicName, Topics } from '../../src/shared/api';
+import type { EnvironmentStatus, Feedback, LoomApi, Session, TopicArgs, TopicName, Topics, TranscriptItem } from '../../src/shared/api';
 import { bridgeBinaryPath } from '../../src/main/environments/bridge-path';
 import { FrameDecoder } from '../../src/main/environments/frames';
 import clientPackage from '../../package.json';
@@ -73,7 +73,7 @@ export class ManualClock implements Clock {
 
 export * from './machine';
 export * from './wrapper';
-import { Machine, removeTemplates, type EditorInvocation } from './machine';
+import { Machine, removeTemplates, type EditorInvocation, type OpencodeScript } from './machine';
 
 afterAll(removeTemplates);
 
@@ -346,7 +346,7 @@ export async function until(check: () => boolean, timeoutMs = WAIT_MS): Promise<
   await polled(() => (check() ? true : undefined), () => 'timed out', timeoutMs);
 }
 
-function running(pid: number): boolean {
+export function running(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
@@ -362,3 +362,56 @@ export async function processEnded(pid: number): Promise<void> {
 export function eventually<T>(check: () => T | undefined): Promise<T> {
   return polled(check, () => 'timed out waiting');
 }
+
+export const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
+
+export function machineWith(acp: OpencodeScript['acp'], overrides: Partial<OpencodeScript> = {}): { machine: Machine; checkout: string } {
+  const machine = tempMachine();
+  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp, ...overrides });
+  return { machine, checkout: machine.gitRepo('billing-api') };
+}
+
+export const native = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native');
+
+export const connected = (envs: EnvironmentStatus[]) => native(envs)?.state === 'connected';
+
+export const ready = (envs: EnvironmentStatus[]) => native(envs)?.agents?.some((a) => a.state === 'ready') === true;
+
+export const agentReady = (name: string) => (envs: EnvironmentStatus[]) => native(envs)?.agents?.find((a) => a.name === name)?.state === 'ready';
+
+export const claudeReady = agentReady('Claude Code');
+
+export const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => sessions.some((s) => s.id === id && check(s));
+
+export const waiting = (reason: Session['waitingReason']) => (s: Session) => s.status === 'waiting' && s.waitingReason === reason;
+
+export const finished = waiting('finished');
+
+export const waitingOn = (id: number, reason: Session['waitingReason']) => session(id, waiting(reason));
+
+export const approvals = (items: TranscriptItem[]) => items.filter((i): i is Extract<TranscriptItem, { kind: 'approval' }> => i.kind === 'approval');
+
+export async function started(machine: Machine, userDataDir?: string): Promise<MainHarness> {
+  const main = await startMain({ machine, userDataDir });
+  await waitFor(main.api, 'environments', ready);
+  return main;
+}
+
+export async function withProject(machine: Machine, checkout: string, userDataDir?: string) {
+  const main = await started(machine, userDataDir);
+  const project = await main.api.invoke('projects.link', { path: checkout });
+  return { main, project };
+}
+
+export async function waitingSession(machine: Machine, checkout: string, { prompt = 'Go', userDataDir }: { prompt?: string; userDataDir?: string } = {}) {
+  const { main, project } = await withProject(machine, checkout, userDataDir);
+  const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt });
+  await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting'));
+  return { main, id };
+}
+
+export const prompts = (machine: Machine) =>
+  machine
+    .acpMessages()
+    .filter((m) => m.message.method === 'session/prompt')
+    .map((m) => (m.message.params?.prompt as Array<{ text: string }>)[0]!.text);

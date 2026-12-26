@@ -1,8 +1,6 @@
-import { git, startMain, tempMachine, waitFor, type AcpTurn, type ForgeCli, type ForgeCliScript, type Machine, type MainHarness } from './harness';
-import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
+import { git, ready, signedIn, startMain, tempMachine, waitFor, type AcpTurn, type ForgeCli, type ForgeCliScript, type Machine, type MainHarness } from './harness';
+import type { Session, TranscriptItem } from '../../src/shared/api';
 
-export const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-export const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 export const GITHUB = 'https://github.com/theholocoder/loom.git';
 const GITLAB = 'git@gitlab.example.org:acme/loom.git';
 export const URLS = { gh: 'https://github.com/theholocoder/loom/pull/12', glab: 'https://gitlab.example.org/acme/loom/-/merge_requests/12' };
@@ -73,11 +71,6 @@ export async function pollNow(main: MainHarness, id: number) {
   await waitFor(main.api, 'sessions', (list) => sessionOf(list, id).babysit!.lastPollAt === at);
 }
 
-export const prompts = (machine: Machine) =>
-  machine
-    .acpMessages()
-    .filter((m) => m.message.method === 'session/prompt')
-    .map((m) => (m.message.params?.prompt as Array<{ text: string }>)[0]!.text);
 export const infoCards = (items: TranscriptItem[]) => items.filter((i) => i.kind === 'feedback-info');
 export const graphql = (machine: Machine) => machine.forgeCliInvocations('gh').filter((args) => args[0] === 'api' && args[1] === 'graphql');
 

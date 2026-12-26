@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { startMain, tempMachine, waitFor, type Machine, type OpencodeScript } from './harness';
-import type { EnvironmentStatus, Session } from '../../src/shared/api';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
+import { machineWith, signedIn, tempMachine, waitFor, withProject, type OpencodeScript } from './harness';
 
 const commands: NonNullable<OpencodeScript['commands']> = [
   { name: 'review', description: 'review changes [commit|branch|pr], defaults to uncommitted' },
@@ -14,30 +10,18 @@ const skills: NonNullable<OpencodeScript['skills']> = [
   { id: 'grill-me', name: 'grill-me' },
 ];
 
-function machineWith(script: Partial<OpencodeScript> = {}): { machine: Machine; checkout: string } {
-  const machine = tempMachine();
-  machine.installOpencode({
-    version: 'opencode v2.1.4',
-    integrations: signedIn,
+function machineWithCatalog(script: Partial<OpencodeScript> = {}) {
+  return machineWith({ turns: [] }, {
     models: [{ providerID: 'opencode', id: 'pulse-free', name: 'Pulse Free' }],
     commands,
     skills,
-    acp: { turns: [] },
     ...script,
   });
-  return { machine, checkout: machine.gitRepo('billing-api') };
-}
-
-async function withProject(machine: Machine, checkout: string) {
-  const main = await startMain({ machine });
-  await waitFor(main.api, 'environments', ready);
-  const project = await main.api.invoke('projects.link', { path: checkout });
-  return { main, project };
 }
 
 describe("the agent's commands and skills before a Session exists", () => {
   it("lists the commands and skills OpenCode offers in the Project's checkout", async () => {
-    const { machine, checkout } = machineWith();
+    const { machine, checkout } = machineWithCatalog();
     const { main, project } = await withProject(machine, checkout);
 
     const listed = await main.api.invoke('projects.commands', { id: project.id });
@@ -81,7 +65,7 @@ describe("the agent's commands and skills before a Session exists", () => {
   });
 
   it('asks OpenCode once per checkout, with its models, until the agent is checked again', async () => {
-    const { machine, checkout } = machineWith();
+    const { machine, checkout } = machineWithCatalog();
     const { main, project } = await withProject(machine, checkout);
 
     await main.api.invoke('projects.models', { id: project.id });
@@ -96,7 +80,7 @@ describe("the agent's commands and skills before a Session exists", () => {
   });
 
   it('asks OpenCode again when asked for them fresh, listing the skills added since', async () => {
-    const { machine, checkout } = machineWith();
+    const { machine, checkout } = machineWithCatalog();
     const { main, project } = await withProject(machine, checkout);
     await main.api.invoke('projects.commands', { id: project.id });
 
@@ -117,7 +101,7 @@ describe("the agent's commands and skills before a Session exists", () => {
   });
 
   it('still lists the models, and no commands, when OpenCode lists no commands or skills', async () => {
-    const { machine, checkout } = machineWith({ commands: undefined, skills: undefined, noCatalog: true });
+    const { machine, checkout } = machineWithCatalog({ commands: undefined, skills: undefined, noCatalog: true });
     const { main, project } = await withProject(machine, checkout);
 
     expect(await main.api.invoke('projects.models', { id: project.id })).toHaveLength(1);
@@ -127,7 +111,7 @@ describe("the agent's commands and skills before a Session exists", () => {
 
 describe('the Subagents a message can mention', () => {
   it("lists those OpenCode offers in the Project's checkout, not the agents it keeps for itself", async () => {
-    const { machine, checkout } = machineWith({
+    const { machine, checkout } = machineWithCatalog({
       subagents: [
         { id: 'build', description: 'The default agent.', mode: 'primary' },
         { id: 'explore', description: 'Explores the code.', mode: 'subagent' },
@@ -145,7 +129,7 @@ describe('the Subagents a message can mention', () => {
   });
 
   it('fails when OpenCode cannot list them, its models still listed', async () => {
-    const { machine, checkout } = machineWith({ noCatalog: true });
+    const { machine, checkout } = machineWithCatalog({ noCatalog: true });
     const { main, project } = await withProject(machine, checkout);
 
     await expect(main.api.invoke('projects.subagentTypes', { id: project.id })).rejects.toThrow('/api/agent');
@@ -153,14 +137,9 @@ describe('the Subagents a message can mention', () => {
   });
 });
 
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
-
 describe("without Claude Code installed", () => {
   it("lists OpenCode's Subagents, and only fails to list Claude Code's", async () => {
-    const { machine, checkout } = machineWith({ subagents: [{ id: 'explore', mode: 'subagent' }] });
+    const { machine, checkout } = machineWithCatalog({ subagents: [{ id: 'explore', mode: 'subagent' }] });
     const { main, project } = await withProject(machine, checkout);
 
     expect((await main.api.invoke('projects.subagentTypes', { id: project.id })).map((t) => t.name)).toEqual(['explore']);
@@ -170,7 +149,7 @@ describe("without Claude Code installed", () => {
 
 describe("a Session's commands", () => {
   it('are the commands its agent announces over ACP', async () => {
-    const { machine, checkout } = machineWith();
+    const { machine, checkout } = machineWithCatalog();
     const { main, project } = await withProject(machine, checkout);
 
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Hi' });

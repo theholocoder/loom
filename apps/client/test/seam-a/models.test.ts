@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type Machine, type StandInModel } from './harness';
-import type { EnvironmentStatus, Session, TranscriptItem } from '../../src/shared/api';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
+import { finished, machineWith, ready, session, signedIn, startMain, tempDir, tempMachine, until, waitFor, withProject, type Machine, type OpencodeScript, type StandInModel } from './harness';
+import type { TranscriptItem } from '../../src/shared/api';
 
 const models: StandInModel[] = [
   { providerID: 'opencode', id: 'pulse-free', name: 'Pulse Free', context: 128_000 },
@@ -11,24 +8,13 @@ const models: StandInModel[] = [
   { providerID: 'openai', id: 'gpt-old', name: 'GPT Old', enabled: false },
 ];
 
-function machineWith(turns: AcpTurn[] = [], acp: { holdConfig?: string } = {}): { machine: Machine; checkout: string } {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, models, acp: { turns, ...acp } });
-  return { machine, checkout: machine.gitRepo('billing-api') };
-}
-
-async function withProject(machine: Machine, checkout: string) {
-  const main = await startMain({ machine });
-  await waitFor(main.api, 'environments', ready);
-  const project = await main.api.invoke('projects.link', { path: checkout });
-  return { main, project };
-}
+const machineWithModels = (acp: OpencodeScript['acp'] = { turns: [] }) => machineWith(acp, { models });
 
 const modelListings = (machine: Machine) => machine.opencodeRequests().filter((r) => r.path === '/api/model');
 
 describe('the models before a Session exists', () => {
   it("lists the models OpenCode offers in the Project's checkout, as provider/model with their Effort levels, leaving out those turned off, and which it runs without one picked", async () => {
-    const { machine, checkout } = machineWith();
+    const { machine, checkout } = machineWithModels();
     const { main, project } = await withProject(machine, checkout);
 
     const listed = await main.api.invoke('projects.models', { id: project.id });
@@ -41,7 +27,7 @@ describe('the models before a Session exists', () => {
   });
 
   it('asks OpenCode once per checkout, until the agent is checked again', async () => {
-    const { machine, checkout } = machineWith();
+    const { machine, checkout } = machineWithModels();
     const { main, project } = await withProject(machine, checkout);
 
     await main.api.invoke('projects.models', { id: project.id });
@@ -64,7 +50,7 @@ describe('the models before a Session exists', () => {
   });
 
   it('never runs `opencode models`', async () => {
-    const { machine, checkout } = machineWith();
+    const { machine, checkout } = machineWithModels();
     const { main, project } = await withProject(machine, checkout);
 
     await main.api.invoke('projects.models', { id: project.id });
@@ -79,16 +65,9 @@ const asked = (machine: Machine) =>
     .filter((m) => m.message.method !== undefined)
     .map(({ message: { method, params } }) => (method === 'session/set_config_option' ? `${params!.configId}=${String(params!.value)}` : method));
 
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
-
-const finished = (s: Session) => s.status === 'waiting' && s.waitingReason === 'finished';
-
 describe('the model and Effort a Session starts on', () => {
   it('sets the model and Effort picked through ACP config options before the first prompt, then offers what the agent offers', async () => {
-    const { machine, checkout } = machineWith();
+    const { machine, checkout } = machineWithModels();
     const { main, project } = await withProject(machine, checkout);
 
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Hi', model: 'anthropic/claude-sonnet-5-5', effort: 'high' });
@@ -108,7 +87,7 @@ describe('the model and Effort a Session starts on', () => {
   });
 
   it("leaves the agent's own model and Effort when none is picked", async () => {
-    const { machine, checkout } = machineWith();
+    const { machine, checkout } = machineWithModels();
     const { main, project } = await withProject(machine, checkout);
 
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Hi' });
@@ -121,7 +100,7 @@ describe('the model and Effort a Session starts on', () => {
   });
 
   it("refuses a Session on a model the agent doesn't offer in the Project", async () => {
-    const { machine, checkout } = machineWith();
+    const { machine, checkout } = machineWithModels();
     const { main, project } = await withProject(machine, checkout);
 
     await expect(main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Hi', model: 'openai/gpt-old' })).rejects.toThrow("OpenCode doesn't offer openai/gpt-old in this Project.");
@@ -142,7 +121,7 @@ const markers = (items: TranscriptItem[]) => items.filter((i) => i.kind === 'mod
 
 describe('changing the model and Effort between runs', () => {
   it('applies from the next prompt, adding a marker to the timeline for each change', async () => {
-    const { machine, checkout } = machineWith();
+    const { machine, checkout } = machineWithModels();
     const { main, id } = await finishedSession(machine, checkout);
 
     await main.api.invoke('sessions.setModel', { id, model: 'anthropic/claude-sonnet-5-5' });
@@ -166,7 +145,7 @@ describe('changing the model and Effort between runs', () => {
   });
 
   it('notes on each reply the model that gave it', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['On Pulse.'] }, { chunks: ['On Sonnet.'] }]);
+    const { machine, checkout } = machineWithModels({ turns: [{ chunks: ['On Pulse.'] }, { chunks: ['On Sonnet.'] }] });
     const { main, id } = await finishedSession(machine, checkout);
 
     await main.api.invoke('sessions.setModel', { id, model: 'anthropic/claude-sonnet-5-5' });
@@ -180,7 +159,7 @@ describe('changing the model and Effort between runs', () => {
   });
 
   it("goes back to the new model's default Effort when the model changes", async () => {
-    const { machine, checkout } = machineWith();
+    const { machine, checkout } = machineWithModels();
     const { main, id } = await finishedSession(machine, checkout);
     await main.api.invoke('sessions.setModel', { id, model: 'anthropic/claude-sonnet-5-5', effort: 'high' });
 
@@ -193,7 +172,7 @@ describe('changing the model and Effort between runs', () => {
   });
 
   it('is refused while the agent is Working, adding no marker', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['On it.'], hold: 'run' }]);
+    const { machine, checkout } = machineWithModels({ turns: [{ chunks: ['On it.'], hold: 'run' }] });
     const { main, project } = await withProject(machine, checkout);
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'First' });
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent'), { sessionId: id });
@@ -207,7 +186,7 @@ describe('changing the model and Effort between runs', () => {
   });
 
   it('is refused, changing nothing, for a model or Effort level the agent does not offer', async () => {
-    const { machine, checkout } = machineWith();
+    const { machine, checkout } = machineWithModels();
     const { main, id } = await finishedSession(machine, checkout);
 
     await expect(main.api.invoke('sessions.setModel', { id, model: 'openai/gpt-old' })).rejects.toThrow(/openai\/gpt-old/);
@@ -218,7 +197,7 @@ describe('changing the model and Effort between runs', () => {
   });
 
   it('sends a prompt given while the agent switches only once it has, on the new model, after the marker', async () => {
-    const { machine, checkout } = machineWith([], { holdConfig: 'switch' });
+    const { machine, checkout } = machineWithModels({ turns: [], holdConfig: 'switch' });
     const { main, id } = await finishedSession(machine, checkout);
 
     const switching = main.api.invoke('sessions.setModel', { id, model: 'anthropic/claude-sonnet-5-5' });
@@ -234,7 +213,7 @@ describe('changing the model and Effort between runs', () => {
   });
 
   it('makes changes given back to back one at a time, in order', async () => {
-    const { machine, checkout } = machineWith([], { holdConfig: 'switch' });
+    const { machine, checkout } = machineWithModels({ turns: [], holdConfig: 'switch' });
     const { main, id } = await finishedSession(machine, checkout);
 
     const changes = [
@@ -256,7 +235,7 @@ describe('changing the model and Effort between runs', () => {
   });
 
   it('sends a queued message now only after a change in flight, after its marker', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['One.'], hold: 'first' }], { holdConfig: 'switch' });
+    const { machine, checkout } = machineWithModels({ turns: [{ chunks: ['One.'], hold: 'first' }], holdConfig: 'switch' });
     const { main, project } = await withProject(machine, checkout);
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'First' });
     await waitFor(main.api, 'transcript', (items) => items.some((i) => i.kind === 'agent'), { sessionId: id });
@@ -277,7 +256,7 @@ describe('changing the model and Effort between runs', () => {
   });
 
   it("puts the agent back on what it ran with when it takes the new model but turns down the Effort level", async () => {
-    const { machine, checkout } = machineWith();
+    const { machine, checkout } = machineWithModels();
     const { main, id } = await finishedSession(machine, checkout);
 
     await expect(main.api.invoke('sessions.setModel', { id, model: 'anthropic/claude-sonnet-5-5', effort: 'extreme' })).rejects.toThrow(/extreme/);
@@ -288,7 +267,7 @@ describe('changing the model and Effort between runs', () => {
   });
 
   it('applies to a Session whose agent stopped with the Client, once its conversation is resumed', async () => {
-    const { machine, checkout } = machineWith();
+    const { machine, checkout } = machineWithModels();
     const userDataDir = tempDir('loom-stopped-');
     const first = await startMain({ machine, userDataDir });
     await waitFor(first.api, 'environments', ready);
@@ -308,7 +287,7 @@ describe('changing the model and Effort between runs', () => {
   });
 
   it("checks a change against the checkout's models while no agent runs, and applies it once one does", async () => {
-    const { machine, checkout } = machineWith();
+    const { machine, checkout } = machineWithModels();
     const { main, id } = await finishedSession(machine, checkout);
     const bridge = main.bridge();
     const exited = new Promise((resolve) => bridge.once('exit', resolve));
@@ -328,7 +307,7 @@ describe('changing the model and Effort between runs', () => {
   });
 
   it('keeps the model and Effort picked across a restart', async () => {
-    const { machine, checkout } = machineWith();
+    const { machine, checkout } = machineWithModels();
     const userDataDir = tempDir('loom-models-');
     const first = await startMain({ machine, userDataDir });
     await waitFor(first.api, 'environments', ready);
@@ -345,7 +324,7 @@ describe('changing the model and Effort between runs', () => {
 
 describe("the agent's context", () => {
   it('shows how full it is after each run, out of the current model’s window, kept across a restart', async () => {
-    const { machine, checkout } = machineWith([{ chunks: ['One.'], used: 32_000 }, { chunks: ['Two.'], used: 50_000 }]);
+    const { machine, checkout } = machineWithModels({ turns: [{ chunks: ['One.'], used: 32_000 }, { chunks: ['Two.'], used: 50_000 }] });
     const userDataDir = tempDir('loom-context-');
     const first = await startMain({ machine, userDataDir });
     await waitFor(first.api, 'environments', ready);

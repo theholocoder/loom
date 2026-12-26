@@ -1,16 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { startMain, tempDir, tempMachine, waitFor, type MainHarness, type OpencodeScript } from './harness';
-import { DEFAULT_NOTIFICATIONS, type EnvironmentStatus, type NotificationKind, type Session } from '../../src/shared/api';
+import { ready, session, signedIn, startMain, tempDir, tempMachine, waitFor, waiting, type MainHarness, type OpencodeScript } from './harness';
+import { DEFAULT_NOTIFICATIONS, type NotificationKind } from '../../src/shared/api';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 const MINUTE = 60_000;
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
-const waiting = (reason: string) => (s: Session) => s.status === 'waiting' && s.waitingReason === reason;
 
 const question = { elicit: { message: 'Which color?', requestedSchema: { type: 'object', properties: { q0: { type: 'string', title: 'Color' } }, required: [] } } };
 const write = { permission: { toolCallId: 'call_w', name: 'write', title: '/home/elsewhere/a.txt', kind: 'edit', locations: [{ path: '/home/elsewhere/a.txt' }], rawInput: { path: '/home/elsewhere/a.txt', content: 'hi\n' } } };

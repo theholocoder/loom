@@ -1,27 +1,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { processEnded, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type MainHarness, type Machine } from './harness';
-import type { EnvironmentStatus, Session, TranscriptItem, UserCommandItem } from '../../src/shared/api';
+import { machineWith, processEnded, prompts, ready, session, startMain, tempDir, until, waitFor, type AcpTurn, type MainHarness } from './harness';
+import type { Session, TranscriptItem, UserCommandItem } from '../../src/shared/api';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
-
-function machineWith(turns: AcpTurn[] = []): { machine: Machine; checkout: string } {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });
-  return { machine, checkout: machine.gitRepo('billing-api') };
-}
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
 const isWaiting = (s: Session) => s.status === 'waiting';
-const isWorking = (s: Session) => s.status === 'working';
 
 async function start(turns: AcpTurn[] = [{ chunks: ['One.'] }], { settled = true, userDataDir }: { settled?: boolean; userDataDir?: string } = {}) {
-  const { machine, checkout } = machineWith(turns);
+  const { machine, checkout } = machineWith({ turns });
   const main = await startMain({ machine, userDataDir });
   await waitFor(main.api, 'environments', ready);
   const project = await main.api.invoke('projects.link', { path: checkout });
@@ -45,12 +31,6 @@ async function runToEnd(main: MainHarness, id: number, command: string): Promise
   await main.api.invoke('sessions.runUserCommand', { id, command });
   return (await cards(main, id, allEnded(before + 1))).at(-1)!;
 }
-
-const prompts = (machine: Machine) =>
-  machine
-    .acpMessages()
-    .filter((m) => m.message.method === 'session/prompt')
-    .map((m) => (m.message.params?.prompt as Array<{ text: string }>)[0]!.text);
 
 const statusOf = async (main: MainHarness, id: number) => (await main.api.invoke('sessions.list')).find((s) => s.id === id)!;
 

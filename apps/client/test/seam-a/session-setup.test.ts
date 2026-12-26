@@ -1,30 +1,9 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, startMain, tempDir, tempMachine, waitFor, type MainHarness, type Machine } from './harness';
-import type { EnvironmentStatus, Session, SessionSetup } from '../../src/shared/api';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
-
-function machineWithClone(): { machine: Machine; origin: string; checkout: string } {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [] } });
-  const origin = machine.gitOrigin('billing-api');
-  return { machine, origin, checkout: machine.gitClone(origin, 'billing-api') };
-}
-
-async function withProject(machine: Machine, checkout: string, userDataDir?: string) {
-  const main = await startMain({ machine, userDataDir });
-  await waitFor(main.api, 'environments', ready);
-  const project = await main.api.invoke('projects.link', { path: checkout });
-  return { main, project };
-}
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
+import { git, session, signedIn, startMain, tempDir, tempMachine, waitFor, withProject, type MainHarness } from './harness';
+import { machineWithClone } from './worktrees';
+import type { SessionSetup } from '../../src/shared/api';
 
 function recordSetups(main: MainHarness): () => Array<SessionSetup | undefined> {
   const seen: Array<SessionSetup | undefined> = [];

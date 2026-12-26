@@ -1,24 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { startMain, tempDir, tempMachine, waitFor, type Machine, type OpencodeScript } from './harness';
-import type { AgentRun, EnvironmentStatus, Session } from '../../src/shared/api';
+import { machineWith, ready, session, startMain, tempDir, waitFor, waiting, type OpencodeScript } from './harness';
+import type { AgentRun, Session } from '../../src/shared/api';
 import { IDLE_STOP_MS } from '../../src/main/sessions/sessions';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 const models = [{ providerID: 'opencode', id: 'pulse-free', name: 'Pulse Free' }];
 const MINUTE = 60_000;
 
-function machineWith(acp: OpencodeScript['acp']): { machine: Machine; checkout: string } {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, models, acp });
-  return { machine, checkout: machine.gitRepo('billing-api') };
-}
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
-const waiting = (reason: string) => (s: Session) => s.status === 'waiting' && s.waitingReason === reason;
 const working = (s: Session) => s.status === 'working';
 
 async function statusOf(main: Awaited<ReturnType<typeof startMain>>, id: number) {
@@ -34,7 +21,7 @@ async function running(
   acp: OpencodeScript['acp'],
   { started = working, userDataDir, stuckAfterMinutes }: { started?: (s: Session) => boolean; userDataDir?: string; stuckAfterMinutes?: number } = {},
 ) {
-  const { machine, checkout } = machineWith(acp);
+  const { machine, checkout } = machineWith(acp, { models });
   const main = await startMain({ machine, userDataDir });
   await waitFor(main.api, 'environments', ready);
   if (stuckAfterMinutes !== undefined) await main.api.invoke('settings.set', { stuckAfterMinutes: stuckAfterMinutes });

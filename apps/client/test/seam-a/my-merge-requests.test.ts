@@ -1,17 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { startMain, tempMachine, waitFor, type Machine } from './harness';
-import type { EnvironmentStatus, ForgeAccount } from '../../src/shared/api';
-
-const connected = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.state === 'connected';
-
-async function started(machine: Machine) {
-  const main = await startMain({ machine });
-  await waitFor(main.api, 'environments', connected);
-  return main;
-}
-
-const github: ForgeAccount = { kind: 'github', host: 'github.com', user: 'octocat', environmentId: 'native' };
-const gitlab: ForgeAccount = { kind: 'gitlab', host: 'gitlab.example.org', user: 'octocat', environmentId: 'native' };
+import { tempMachine } from './harness';
+import { github, gitlab, startConnected } from './forge-accounts';
 
 describe('My merge requests', () => {
   it("lists the open merge requests of the signed-in GitHub account, each once with every role it plays", async () => {
@@ -23,7 +12,7 @@ describe('My merge requests', () => {
         { number: 4, url: 'https://github.com/acme/web/pull/4', repository: 'acme/web', title: 'New header', roles: ['review-requested'], author: 'alice', checks: 'PENDING', approved: true, branch: 'header', fromFork: true },
       ],
     });
-    const main = await started(machine);
+    const main = await startConnected(machine);
 
     expect(await main.api.invoke('forge.myMergeRequests')).toEqual({
       accounts: [github],
@@ -76,7 +65,7 @@ describe('My merge requests', () => {
       signedInHosts: ['gitlab.example.org'],
       mine: [{ number: 7, url: 'https://gitlab.example.org/acme/api/-/merge_requests/7', repository: 'acme/api', title: 'Fix login', roles: ['review-requested'], author: 'bob', checks: 'SUCCESS', approved: true, branch: 'login', fromFork: true }],
     });
-    const main = await started(machine);
+    const main = await startConnected(machine);
 
     const { accounts, mergeRequests, failures } = await main.api.invoke('forge.myMergeRequests');
 
@@ -99,7 +88,7 @@ describe('My merge requests', () => {
         { number: 2, url: `${url}/2`, repository: 'acme/api', title: 'Unread', roles: ['authored'], checks: 'SUCCESS' },
       ],
     });
-    const main = await started(machine);
+    const main = await startConnected(machine);
 
     const { mergeRequests } = await main.api.invoke('forge.myMergeRequests');
 
@@ -113,7 +102,7 @@ describe('My merge requests', () => {
     const machine = tempMachine();
     machine.installForgeCli('gh', { signedInHosts: ['github.com'], mine: [{ number: 1, url: 'https://github.com/acme/api/pull/1', repository: 'acme/api', title: 'One', roles: ['authored'] }] });
     machine.installForgeCli('glab', { signedInHosts: ['gitlab.example.org'], mineFails: 'glab: 401 Unauthorized' });
-    const main = await started(machine);
+    const main = await startConnected(machine);
 
     const { mergeRequests, failures } = await main.api.invoke('forge.myMergeRequests');
 
@@ -125,7 +114,7 @@ describe('My merge requests', () => {
     const machine = tempMachine();
     const pull = (number: number, roles: ('authored' | 'review-requested')[]) => ({ number, url: `https://gitlab.example.org/acme/api/-/merge_requests/${number}`, repository: 'acme/api', title: `MR ${number}`, roles });
     machine.installForgeCli('glab', { signedInHosts: ['gitlab.example.org'], minePageSize: 2, mine: [pull(1, ['authored']), pull(2, ['authored']), pull(3, ['authored']), pull(4, ['authored']), pull(5, ['authored']), pull(9, ['review-requested'])] });
-    const main = await started(machine);
+    const main = await startConnected(machine);
 
     const { mergeRequests } = await main.api.invoke('forge.myMergeRequests');
 
@@ -143,7 +132,7 @@ describe('My merge requests', () => {
     const machine = tempMachine();
     machine.installForgeCli('gh', { signedInHosts: [], expiredHosts: ['github.com'] });
     machine.installForgeCli('glab', { signedInHosts: [], expiredHosts: ['gitlab.example.org'] });
-    const main = await started(machine);
+    const main = await startConnected(machine);
 
     expect(await main.api.invoke('forge.myMergeRequests')).toEqual({
       accounts: [],
@@ -159,7 +148,7 @@ describe('My merge requests', () => {
     const machine = tempMachine();
     const request = { number: 3, url: 'https://gitlab.example.org/acme/api/-/merge_requests/3', repository: 'acme/api', title: 'Shared', roles: ['authored', 'review-requested'] as const };
     machine.installForgeCli('glab', { signedInHosts: ['gitlab.example.org', 'gitlab-ssh.example.org'], profileHost: 'gitlab.example.org', mine: [{ ...request, host: 'gitlab.example.org', roles: [...request.roles] }, { ...request, host: 'gitlab-ssh.example.org', roles: [...request.roles] }] });
-    const main = await started(machine);
+    const main = await startConnected(machine);
 
     const { accounts, mergeRequests } = await main.api.invoke('forge.myMergeRequests');
 
@@ -170,7 +159,7 @@ describe('My merge requests', () => {
   it('keeps apart two hosts of the same user name whose profiles differ', async () => {
     const machine = tempMachine();
     machine.installForgeCli('glab', { signedInHosts: ['gitlab.example.org', 'gitlab.other.org'] });
-    const main = await started(machine);
+    const main = await startConnected(machine);
 
     const { accounts } = await main.api.invoke('forge.myMergeRequests');
 
@@ -180,7 +169,7 @@ describe('My merge requests', () => {
   it('has no accounts when no Forge CLI is signed in, or installed', async () => {
     const machine = tempMachine();
     machine.installForgeCli('gh', { signedInHosts: [] });
-    const main = await started(machine);
+    const main = await startConnected(machine);
 
     expect(await main.api.invoke('forge.myMergeRequests')).toEqual({ accounts: [], mergeRequests: [], failures: [] });
   });
@@ -192,7 +181,7 @@ describe('My merge requests', () => {
       mine: [{ number: 7, url: 'https://gitlab.example.org/acme/api/-/merge_requests/7', repository: 'acme/api', title: 'Fix login', roles: ['assigned'] }],
       mergeRequests: [{ number: 7, url: 'https://gitlab.example.org/acme/api/-/merge_requests/7', branch: 'fix-login', title: 'Fix login', author: 'bob' }],
     });
-    const main = await started(machine);
+    const main = await startConnected(machine);
     await main.api.invoke('forge.myMergeRequests');
 
     const details = await main.api.invoke('forge.mergeRequest', { account: gitlab, repository: 'acme/api', number: 7 });
@@ -210,7 +199,7 @@ describe('My merge requests', () => {
       mine: [{ number: 7, url: 'https://gitlab.example.org/acme/api/-/merge_requests/7', repository: 'acme/api', title: 'Fix login', roles: ['assigned'] }],
       mergeRequests: [{ number: 7, url: 'https://gitlab.example.org/acme/api/-/merge_requests/7', branch: 'fix-login', diffs: [{ new_path: 'src/login.ts', diff: '@@ -1 +1 @@\n-old\n+new\n' }] }],
     });
-    const main = await started(machine);
+    const main = await startConnected(machine);
     await main.api.invoke('forge.myMergeRequests');
 
     const diff = await main.api.invoke('forge.mergeRequestDiff', { account: gitlab, repository: 'acme/api', number: 7 });
@@ -222,7 +211,7 @@ describe('My merge requests', () => {
   it("refuses to read a merge request for an account it hasn't found", async () => {
     const machine = tempMachine();
     machine.installForgeCli('gh', { signedInHosts: ['github.com'] });
-    const main = await started(machine);
+    const main = await startConnected(machine);
     await main.api.invoke('forge.myMergeRequests');
 
     await expect(main.api.invoke('forge.mergeRequest', { account: { ...github, host: 'evil.example' }, repository: 'acme/api', number: 1 })).rejects.toThrow(/signed in/);

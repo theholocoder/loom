@@ -1,11 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, startMain, tempMachine, until, waitFor, type AcpTurn, type Machine, type MainHarness } from './harness';
-import type { EnvironmentStatus, Session } from '../../src/shared/api';
+import { git, ready, session, signedIn, startMain, tempMachine, until, waitFor, type AcpTurn, type Machine, type MainHarness } from './harness';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 const MODELS = [{ providerID: 'anthropic', id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', context: 200_000 }];
 const HAIKU = 'anthropic/claude-haiku-5-5';
 
@@ -22,11 +19,6 @@ async function started(namingTurns: AcpTurn[], { smartNames = true, holdNew }: {
   if (smartNames) await main.api.invoke('settings.set', { smartNames: { on: true, agent: 'OpenCode', model: HAIKU } });
   return { machine, main, project, checkout };
 }
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
 
 function namingAgentEnded(main: MainHarness): Promise<void> {
   return until(() =>

@@ -1,8 +1,8 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, processEnded, startMain, tempDir, until, waitFor, type Machine } from './harness';
-import { ready, signedIn, machineWithClone, withProject, session } from './worktrees';
+import { git, processEnded, ready, session, signedIn, startMain, tempDir, until, waitFor, withProject, type Machine } from './harness';
+import { machineWithClone } from './worktrees';
 
 function startAgentWhenGitStatusRuns(machine: Machine, worktree: string): () => void {
   const fsmonitorHook = join(tempDir('loom-fsmonitor-'), 'fsmonitor.mjs');

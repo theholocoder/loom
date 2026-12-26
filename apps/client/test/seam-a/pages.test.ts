@@ -6,15 +6,14 @@ import { embedImages, type LocalImage } from '../../src/main/sessions/pages';
 import { tempDirOf } from '../../src/main/environments/folders';
 import { isPrivateHost } from '../../src/main/private-hosts';
 import { turnsOf } from '../../src/main/sessions/turn-digest';
-import type { EnvironmentStatus, TranscriptItem } from '../../src/shared/api';
-import { startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness } from './harness';
+import type { TranscriptItem } from '../../src/shared/api';
+import { ready, signedIn, startMain, tempDir, tempMachine, waitFor, type AcpTurn, type MainHarness } from './harness';
 import type { Machine } from './machine';
 
 type Page = Extract<TranscriptItem, { kind: 'html' }>;
 type Chunk = NonNullable<AcpTurn['chunks']>[number];
 
 const PNG = Buffer.from('89504e470d0a1a0a0000', 'hex');
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
 const pages = (items: TranscriptItem[]) => items.filter((i): i is Page => i.kind === 'html');
 const said = (text: string) => (items: TranscriptItem[]) => items.some((i) => i.kind === 'agent' && i.text.includes(text));
 
@@ -34,7 +33,7 @@ const toolCards = (items: TranscriptItem[]) => items.filter((i) => i.kind === 't
 async function ran(scripted: AcpTurn[] | ((machine: Machine) => AcpTurn[]), prepare: (checkout: string) => void = () => {}) {
   const machine = tempMachine();
   const turns = typeof scripted === 'function' ? scripted(machine) : scripted;
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }], acp: { turns } });
+  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });
   const checkout = machine.gitRepo('billing-api');
   prepare(checkout);
   const userDataDir = tempDir('loom-pages-');
@@ -155,7 +154,7 @@ describe('a page the agent renders', () => {
   it.skipIf(process.platform === 'win32')('embeds images from a WSL distro', async () => {
     const machine = tempMachine();
     machine.installWsl(['Ubuntu']);
-    machine.installOpencode({ version: 'opencode v2.1.4', integrations: [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }], acp: { turns: [{ chunks: renders('Shot', '<img src="shot.png">') }] } });
+    machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns: [{ chunks: renders('Shot', '<img src="shot.png">') }] } });
     const checkout = machine.gitClone(machine.gitOrigin('billing-api', 'main'), 'billing-api');
     writeFileSync(join(checkout, 'shot.png'), PNG);
     const main = await startMain({ machine });

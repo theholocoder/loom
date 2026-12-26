@@ -1,25 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { startMain, tempDir, tempMachine, waitFor, type AcpTurn, type Machine } from './harness';
-import type { EnvironmentStatus, QuestionField, Session, TranscriptItem } from '../../src/shared/api';
+import { machineWith, session, signedIn, started, tempDir, tempMachine, waitFor, waitingOn, type AcpTurn, type Machine } from './harness';
+import type { QuestionField, TranscriptItem } from '../../src/shared/api';
 
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
-
-function machineWith(turns: AcpTurn[]): { machine: Machine; checkout: string } {
-  const machine = tempMachine();
-  machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn, acp: { turns } });
-  return { machine, checkout: machine.gitRepo('billing-api') };
-}
-
-async function started(machine: Machine, userDataDir?: string) {
-  const main = await startMain({ machine, userDataDir });
-  await waitFor(main.api, 'environments', ready);
-  return main;
-}
-
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => sessions.some((s) => s.id === id && check(s));
-const asking = (id: number) => session(id, (s) => s.status === 'waiting' && s.waitingReason === 'question');
-const finished = (id: number) => session(id, (s) => s.status === 'waiting' && s.waitingReason === 'finished');
 const questionCard = (items: TranscriptItem[]) => items.find((i): i is Extract<TranscriptItem, { kind: 'question' }> => i.kind === 'question');
 
 const colorQuestion = {
@@ -43,11 +25,11 @@ const colorFields: QuestionField[] = [
 ];
 
 async function askedSession(turns: AcpTurn[], userDataDir?: string) {
-  const { machine, checkout } = machineWith(turns);
+  const { machine, checkout } = machineWith({ turns });
   const main = await started(machine, userDataDir);
   const project = await main.api.invoke('projects.link', { path: checkout });
   const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Add a button' });
-  await waitFor(main.api, 'sessions', asking(id));
+  await waitFor(main.api, 'sessions', waitingOn(id, 'question'));
   const items = await waitFor(main.api, 'transcript', (list) => !!questionCard(list), { sessionId: id });
   return { machine, main, id, card: questionCard(items)! };
 }
@@ -78,7 +60,7 @@ describe("the agent's questions", () => {
     await main.api.invoke('sessions.answer', { id, itemId: card.id, answer: { q0: 'blue' } });
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'working'));
     machine.release('answered');
-    await waitFor(main.api, 'sessions', finished(id));
+    await waitFor(main.api, 'sessions', waitingOn(id, 'finished'));
 
     expect(elicitationResponses(machine)).toEqual([{ action: 'accept', content: { q0: 'blue' } }]);
     const answered = { ...card, state: 'answered', answer: { q0: 'blue' } };
@@ -130,7 +112,7 @@ describe("the agent's questions", () => {
     await waitFor(main.api, 'transcript', (list) => list.some((i) => i.kind === 'question' && i.message === 'Which color should the button be?' && i.state === 'asked'), { sessionId: id });
     const second = questionCard((await waitFor(main.api, 'transcript', () => true, { sessionId: id })).filter((i) => i.id !== card.id))!;
     await main.api.invoke('sessions.answer', { id, itemId: second.id, answer: null });
-    await waitFor(main.api, 'sessions', finished(id));
+    await waitFor(main.api, 'sessions', waitingOn(id, 'finished'));
 
     expect(elicitationResponses(machine)).toEqual([
       { action: 'accept', content: { target: 'production', regions: ['eu', 'us'], replicas: 3, confirm: true } },
@@ -174,7 +156,7 @@ describe("the agent's questions", () => {
     const main = await started(machine);
     const project = await main.api.invoke('projects.link', { path: checkout });
     const { id } = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'worktree', prompt: 'Add a button' });
-    await waitFor(main.api, 'sessions', asking(id));
+    await waitFor(main.api, 'sessions', waitingOn(id, 'question'));
 
     expect(await main.api.invoke('sessions.archive', { id })).toMatchObject({ archived: false, unsavedWork: { uncommitted: true } });
     await waitFor(main.api, 'sessions', session(id, (s) => s.status === 'waiting' && s.waitingReason === 'error'));

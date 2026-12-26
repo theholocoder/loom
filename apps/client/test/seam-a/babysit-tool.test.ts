@@ -2,8 +2,8 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { TranscriptItem } from '../../src/shared/api';
-import { BRANCH, GITHUB, QUIET_WINDOW, URLS, babysat, nextCard, pollEnded, ready, sessionOf, signedIn } from './babysit';
-import { git, startMain, tempMachine, until, waitFor, type AcpTurn, type MainHarness } from './harness';
+import { BRANCH, GITHUB, QUIET_WINDOW, URLS, babysat, nextCard, pollEnded, sessionOf } from './babysit';
+import { git, ready, signedIn, startMain, tempMachine, until, waitFor, type AcpTurn, type MainHarness } from './harness';
 
 const callsTheTool: AcpTurn = { chunks: [{ loomTool: { name: 'babysit_merge_request' } }, 'Done.'] };
 const answers = (items: TranscriptItem[]) =>

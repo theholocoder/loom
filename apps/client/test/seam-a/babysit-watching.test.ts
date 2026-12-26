@@ -1,8 +1,8 @@
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
-import { git, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type Machine } from './harness';
-import { ready, signedIn, GITHUB, URLS, BRANCH, MINUTE, QUIET_WINDOW, babysat, sessionOf, cardsOf, nextCard, pollNow, graphql } from './babysit';
+import { git, ready, signedIn, startMain, tempDir, tempMachine, until, waitFor, type AcpTurn, type Machine } from './harness';
+import { GITHUB, URLS, BRANCH, MINUTE, QUIET_WINDOW, babysat, sessionOf, cardsOf, nextCard, pollNow, graphql } from './babysit';
 
 describe('Babysit state', () => {
   it('survives a restart: what was seen stays seen, and what was waiting is still told', async () => {

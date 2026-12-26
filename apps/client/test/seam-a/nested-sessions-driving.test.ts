@@ -1,9 +1,9 @@
 import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { tempDir, waitFor, type AcpMessage } from './harness';
+import { session, started, tempDir, waitFor } from './harness';
 import type { TranscriptItem } from '../../src/shared/api';
-import { session, started, loomTool, startSession, toolOutputs, turnDone, parentMachine, withNestedSessions } from './nested-sessions';
+import { loomTool, promptsTo, startSession, toolOutputs, turnDone, parentMachine, withNestedSessions } from './nested-sessions';
 
 describe('a Session driving its Nested sessions', () => {
   const parsed = (output: { output: string }) => JSON.parse(output.output) as Record<string, unknown>;
@@ -107,10 +107,7 @@ describe('a Session driving its Nested sessions', () => {
     const items = await waitFor(main.api, 'transcript', (list) => list.some((i) => i.kind === 'agent' && i.text === 'Euros it is.'), { sessionId: 2 });
 
     const note = '[Loom: your Parent session 1 "Redesign the checkout" sent this message, not the user.]';
-    const textOf = (m: AcpMessage) => (m.message.params!.prompt as Array<{ text?: string }>).map((block) => block.text ?? '').join('');
-    const prompts = machine.acpMessages().filter((m) => m.message.method === 'session/prompt');
-    const pid = prompts.find((m) => textOf(m).includes('Write the cart'))!.pid;
-    expect(prompts.filter((m) => m.pid === pid).map(textOf)).toEqual([`${note}\n\nWrite the cart`, `${note}\n\nAdd the totals too.`, '/review', 'Use euros.']);
+    expect(promptsTo(machine, 'Write the cart')).toEqual([`${note}\n\nWrite the cart`, `${note}\n\nAdd the totals too.`, '/review', 'Use euros.']);
     expect(items.flatMap((i) => (i.kind === 'user' ? [{ text: i.text, ...(i.byParent && { byParent: i.byParent }) }] : []))).toEqual([
       { text: 'Write the cart', byParent: true },
       { text: 'Add the totals too.', byParent: true },

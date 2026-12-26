@@ -2,17 +2,10 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { git, startMain, tempDir, tempMachine, waitFor } from './harness';
+import { git, ready, session, signedIn, startMain, tempDir, tempMachine, waitFor } from './harness';
 import { WorkingCopyDiff } from '../../src/main/sessions/diff';
 import type { BridgeCall } from '../../src/main/environments/exec';
-import type { DiffFile, DiffSummary, EnvironmentStatus, Session } from '../../src/shared/api';
-
-const ready = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native')?.agents?.some((a) => a.state === 'ready') === true;
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
-const session = (id: number, check: (s: Session) => boolean) => (sessions: Session[]) => {
-  const found = sessions.find((s) => s.id === id);
-  return !!found && check(found);
-};
+import type { DiffFile, DiffSummary } from '../../src/shared/api';
 
 async function started(workingCopy: 'worktree' | 'checkout' = 'worktree', turns = 1, defaultBranch = 'main', maxUntrackedCounted?: number, userDataDir?: string) {
   const machine = tempMachine();
@@ -85,7 +78,6 @@ describe("a Session's diff", () => {
       ['new file.txt', 'untracked'],
     ]);
 
-    const byPath = (s: DiffSummary, p: string) => (s.available ? s.files.find((f) => f.path === p)! : undefined!);
     const app = await main.api.invoke('sessions.diffFile', { id, path: 'app.js' });
     expect(app?.text).toContain('-two\n+2\n');
     expect(app?.text).toContain('+four\n');

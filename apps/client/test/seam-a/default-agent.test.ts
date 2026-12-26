@@ -4,19 +4,14 @@ import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../../src/main/storage/database';
 import { migrations } from '../../src/main/storage/migrations';
 import type { EnvironmentStatus } from '../../src/shared/api';
-import { startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
+import { agentReady, claudeReady, connected, native, signedIn, startMain, tempDir, tempMachine, waitFor, type Machine } from './harness';
 
-const native = (envs: EnvironmentStatus[]) => envs.find((e) => e.id === 'native');
-const ready = (name: string) => (envs: EnvironmentStatus[]) => native(envs)?.agents?.find((a) => a.name === name)?.state === 'ready';
-const connected = (envs: EnvironmentStatus[]) => native(envs)?.state === 'connected';
 const checked = (envs: EnvironmentStatus[]) => {
   const agents = native(envs)?.agents;
   return !!agents?.length && agents.every((a) => !a.checking && a.state !== 'unknown' && a.state !== 'installing');
 };
 
 const settingsOf = (main: { api: Parameters<typeof waitFor>[0] }) => waitFor(main.api, 'settings', () => true);
-
-const signedIn = [{ id: 'anthropic', name: 'Anthropic', connections: [{ type: 'api' }] }];
 
 function withClaudeCodeOnly(machine: Machine = tempMachine()): Machine {
   machine.installClaude({ version: '2.1.332', signedIn: true });
@@ -58,7 +53,7 @@ describe("a Project's default agent", () => {
   it('is the agent a new Session runs on when none is picked', async () => {
     const machine = withClaudeCodeOnly();
     const main = await startMain({ machine });
-    await waitFor(main.api, 'environments', ready('Claude Code'));
+    await waitFor(main.api, 'environments', claudeReady);
     const { id } = await main.api.invoke('projects.link', { path: machine.gitRepo('billing-api') });
     await main.api.invoke('projects.edit', { id, defaultAgent: 'Claude Code' });
 
@@ -74,7 +69,7 @@ describe("a Project's default agent", () => {
     const project = await main.api.invoke('projects.link', { path: machine.gitRepo('billing-api') });
     withClaudeCodeOnly(machine);
     await main.api.invoke('environments.detect');
-    await waitFor(main.api, 'environments', ready('Claude Code'));
+    await waitFor(main.api, 'environments', claudeReady);
 
     const created = await main.api.invoke('sessions.create', { projectId: project.id, workingCopy: 'checkout', prompt: 'Hi' });
 
@@ -109,7 +104,7 @@ describe('the default agent of new Projects, in Settings', () => {
     await first.close();
     machine.installOpencode({ version: 'opencode v2.1.4', integrations: signedIn });
     const second = await startMain({ machine, userDataDir });
-    await waitFor(second.api, 'environments', ready('OpenCode'));
+    await waitFor(second.api, 'environments', agentReady('OpenCode'));
 
     expect((await settingsOf(second)).defaultAgent).toBe('Claude Code');
     expect((await second.api.invoke('projects.link', { path: machine.gitRepo('billing-api') })).defaultAgent).toBe('Claude Code');
@@ -148,7 +143,7 @@ describe('an install from before agents could be picked', () => {
     expect(project!.defaultAgent).toBeUndefined();
     expect(project!.defaultModel).toBeUndefined();
 
-    await waitFor(main.api, 'environments', ready('Claude Code'));
+    await waitFor(main.api, 'environments', claudeReady);
     await waitFor(main.api, 'settings', (s) => s.defaultAgent === 'Claude Code');
     const created = await main.api.invoke('sessions.create', { projectId: project!.id, workingCopy: 'checkout', prompt: 'Hi' });
 
